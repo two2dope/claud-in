@@ -1,11 +1,12 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
-import type { Action, CofreView, ColaView, FleetRow, Mode, ModeKind, Mood, Say, TurnStats, Walk } from '../types'
+import type { Action, CofreView, ColaView, DreamView, FleetRow, Mode, ModeKind, Mood, Say, TurnStats, Walk } from '../types'
 import { tabLabel } from './abas'
 import { COLA_FILE, flattenCola, parseCatalogo, withClaudin } from './cola'
 import { QG_ART } from './cenario-arte'
 import { SPOTS, STATIONS, composeQg, pct, pomodoroOf, stationCol, withOutline, type Panel } from './cenario'
+import { dreamCandidates, findDream } from './dream'
 import { CONTEXT_PRESETS, DEFAULT_PRESET, HANDOFF, cacheHit, topCategories, contextLevel, contextLine, contextWarn, presetById, readPercent } from './contexto'
 import { CORAL, SKINS, lookFor, sprite } from './desenho'
 import { MINI_KINDS, parseFleetMap, pickMinis } from './minis'
@@ -610,18 +611,34 @@ async function loadCofreDeadlines($: any) {
   }
 }
 
-// Vista da aba Cofre: próximo passo, urgentes, fios e avisos de saúde, lidos do _hot e da fila.
+// Memória do Claude (Dream), só leitura: o índice MEMORY.md do projeto aberto, ou o de uma pasta acima. null sem ele.
+async function loadDream($: any): Promise<DreamView | null> {
+  try {
+    const cwd = String(await $.session.cwd())
+    const cfg = await $.env.get('CLAUDE_CONFIG_DIR')
+    const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
+    const configDir = cfg ? trimEnd(cfg) : home ? `${trimEnd(home)}/.claude` : null
+    if (!cwd || !configDir) return null
+    const found = await findDream(dreamCandidates(configDir, cwd), async (p: string) => ((await $.fs.exists(p)) ? String(await $.fs.read(p)) : null))
+    return found ? { path: found.path, count: found.items.length, titles: found.items.slice(0, 3).map(i => i.title) } : null
+  } catch {
+    return null
+  }
+}
+
+// Vista da aba Cofre: próximo passo, urgentes, fios e avisos de saúde, lidos do _hot e da fila, mais a memória do Claude.
 async function loadCofreView($: any) {
   const c = await readCofreFiles($)
   if (!c) return update($, cofreView, () => null)
-  if (c.hot === null) return update($, cofreView, () => ({ hasHot: false, next: null, urgent: [], fios: [], notes: [] }))
+  const dream = await loadDream($)
+  if (c.hot === null) return update($, cofreView, () => ({ hasHot: false, next: null, urgent: [], fios: [], notes: [], dream }))
   try {
     const today = dayKey(new Date(await $.clock.now()))
     const hot = parseHot(c.hot)
     const lists = parseHotLists(c.hot)
-    await update($, cofreView, () => ({ hasHot: true, next: hot.next, urgent: lists.urgent, fios: lists.fios, notes: healthNotes(hot, today, c.pending) }))
+    await update($, cofreView, () => ({ hasHot: true, next: hot.next, urgent: lists.urgent, fios: lists.fios, notes: healthNotes(hot, today, c.pending), dream }))
   } catch {
-    await update($, cofreView, () => ({ hasHot: false, next: null, urgent: [], fios: [], notes: [] }))
+    await update($, cofreView, () => ({ hasHot: false, next: null, urgent: [], fios: [], notes: [], dream }))
   }
 }
 
@@ -1378,15 +1395,25 @@ async function draw($: any, e: any, next: any) {
                   ]
                 : cat === COFRE_CAT
                   ? (() => {
-                      if (!cv || !cv.hasHot) return []
+                      if (!cv) return []
                       const more = (l: string[]) => (l.length > 1 ? ` (+${l.length - 1})` : '')
                       const rows: Item[] = []
+                      // A memória do Claude vai por último, só leitura; o botão só preenche o prompt.
+                      const dreamRows = (): Item[] =>
+                        cv.dream
+                          ? [
+                              { key: 'cf-dm', label: `memória do Claude: ${cv.dream.count} ${cv.dream.count === 1 ? 'item' : 'itens'}`, text: true, onPress: () => {} },
+                              ...cv.dream.titles.map((t, i) => ({ key: `cf-dm${i}`, label: short(`· ${t}`, 44), text: true, onPress: () => {} })),
+                              { key: 'cf-dmf', label: 'ler a memória do Claude', onPress: fill(`Leia ${cv.dream.path} e me diga o que vale lembrar nesta sessão.`) },
+                            ]
+                          : []
+                      if (!cv.hasHot) return dreamRows()
                       if (cv.next) rows.push({ key: 'cf-next', label: short(`próximo: ${cv.next}`, 46), text: true, onPress: () => {} })
                       if (cv.urgent.length) rows.push({ key: 'cf-urg', label: short(`! ${cv.urgent[0]}`, 40) + more(cv.urgent), text: true, onPress: () => {} })
                       rows.push({ key: 'cf-fill', label: 'próximo passo do cofre', onPress: fill(`Leia ${cofreRoot}/${HOT_FILE} e me ajude com o próximo passo.`) })
                       if (cv.fios.length) rows.push({ key: 'cf-fio', label: short(`· ${cv.fios[0]}`, 40) + more(cv.fios), text: true, onPress: () => {} })
                       cv.notes.forEach((n, i) => rows.push({ key: `cf-n${i}`, label: `⚠ ${n}`, text: true, onPress: () => {} }))
-                      return rows
+                      return [...rows, ...dreamRows()]
                     })()
                 : cat === FLEET_CAT
                   ? (() => {

@@ -8,7 +8,8 @@ export type Walk = { x: number; dir: number; goal?: number; rest?: number }
 export type Say = { mood: Mood; text: string; seq: number }
 export type ColaCmd = { nome: string; descricao: string; exemplo: string }
 export type ColaView = { readable: boolean; groups: { plugin: string; titulo: string; versao: string; lead: string; descricao: string; comandos: ColaCmd[]; skills: { name: string; status: string; descricao: string; exemplo: string }[] }[]; scripts: ColaCmd[] }
-export type CofreView = { hasHot: boolean; next: string | null; urgent: string[]; fios: string[]; notes: string[] }
+export type DreamView = { path: string; count: number; titles: string[] }
+export type CofreView = { hasHot: boolean; next: string | null; urgent: string[]; fios: string[]; notes: string[]; dream?: DreamView | null }
 export type FleetState = 'running' | 'waiting' | 'done' | 'failed'
 export type FleetRow = { id: string; type: string; description: string; model: string | null; state: FleetState; startedAt: number; seenAt: number; endedAt?: number; listed?: boolean; tools: number; lastTool: string | null }
 
