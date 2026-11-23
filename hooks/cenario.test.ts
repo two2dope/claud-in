@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { QG_ART } from './cenario-arte'
-import { NEON_DESK, QG_LIMIT, iconsSvg, MONITORS, ambientSvg, fleetPulse, neonSvg, SPOTS, kTokens, modelShort, panelSvg, STATIONS, composeQg, pct, pomodoroOf, skyAt, stationCol, withOutline } from './cenario'
+import { LEVEL_COLORS, toneOf, NEON_DESK, QG_LIMIT, iconsSvg, MONITORS, ambientSvg, fleetPulse, neonSvg, SPOTS, kTokens, modelShort, panelSvg, STATIONS, composeQg, pct, pomodoroOf, skyAt, stationCol, withOutline } from './cenario'
 
 const HORA = (h: number, m = 0) => h * 60 + m
 
@@ -220,6 +220,53 @@ describe('QG: zonas sem sobreposição e painel dos monitores', () => {
     expect(cheio.match(/<text /g)?.length).toBe(5) // dois em cima, dois no meio, um embaixo // quatro páginas que se revezam
     expect(cheio).toContain('<animate')
     expect(MONITORS.every(([x0, y0, x1, y1]) => x0 < x1 && y0 < y1 && x1 <= 1 && y1 <= 1)).toBe(true)
+  })
+
+  test('as cores do painel seguem a faixa dos Ajustes: verde, amarelo, laranja e vermelho com "!"', () => {
+    const [verde, amarelo, laranja, vermelho] = LEVEL_COLORS
+    const cedo = [50, 70, 85]
+    expect([10, 50, 70, 85].map(v => toneOf(v, cedo))).toEqual([0, 1, 2, 3])
+    expect(toneOf(95, [])).toBe(0) // desligado: verde fixo
+    expect(toneOf(undefined, cedo)).toBe(0)
+    expect(toneOf(60)).toBe(1) // sem faixa vale a padrão (50/70/85)
+    const cor = (svg: string, texto: string) => new RegExp(`fill="(#[0-9a-f]{6})">${texto}</tspan>`).exec(svg)?.[1]
+    const at = (ctx: number, l5: number, l7: number, levels = cedo) => panelSvg({ ctx, limit5h: l5, limit7d: l7, levels })
+    const a = at(10, 55, 72)
+    expect(cor(a, '5H 55%')).toBe(amarelo)
+    expect(cor(a, '7D 72%')).toBe(laranja)
+    expect(cor(a, 'CTX 10%')).toBe(verde)
+    const b = at(90, 5, 5)
+    expect(b).toContain('!CTX 90%')
+    expect(cor(b, '!CTX 90%')).toBe(vermelho)
+    expect(b).not.toContain('!5H')
+    // a faixa mais folgada muda a cor do mesmo número
+    expect(cor(at(60, 5, 5, [70, 85, 95]), 'CTX 60%')).toBe(verde)
+    expect(cor(at(60, 5, 5, cedo), 'CTX 60%')).toBe(amarelo)
+    // a linha de limites com 100% nos dois cabe nas 16 colunas
+    expect(at(10, 100, 100)).toContain('!5H 100%')
+  })
+
+  test('cache hit reveza com os limites no meio e o raio-x rola embaixo; sem eles nada muda', () => {
+    const base = { model: 'claude-opus-5-5', ctx: 42, limit5h: 30, limit7d: 12, agents: 1, tools: 2 }
+    const sem = panelSvg(base)
+    expect(sem).not.toContain('CACHE')
+    expect(sem).not.toContain('<style>')
+    const com = panelSvg({ ...base, cache: 87, raiox: 'MSG 45k · SYS 12k · TOOLS 8k · SKILL 3k · MEM 2k' })
+    expect(com).toContain('CACHE HIT 87%')
+    expect(com).toContain('class="pga"')
+    expect(com).toContain('class="pgb"')
+    expect(com).toContain('5H 30%')
+    expect(com).toContain('clip-path="url(#ctk369)"') // o letreiro é recortado pela tela
+    expect(com).toMatch(/@keyframes tk369\{0%,22%\{transform:translateX\(0\)\}78%,100%\{transform:translateX\(-[\d.]+px\)\}\}/)
+    expect(com.match(/<style>/g)?.length).toBe(1)
+    // letreiro curto cabe: fica parado, sem animação nem recorte
+    const curto = panelSvg({ ...base, raiox: 'MSG 4k' })
+    expect(curto).toContain('MSG 4k')
+    expect(curto).not.toContain('clip-path')
+    // só o cache, sem limites: aparece sem revezar
+    const soCache = panelSvg({ ctx: 10, cache: 50 })
+    expect(soCache).toContain('CACHE HIT 50%')
+    expect(soCache).not.toContain('pga')
   })
 
   test('luz apagada à noite: sem brilho das lanternas', () => {

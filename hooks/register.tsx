@@ -6,7 +6,7 @@ import { tabLabel } from './abas'
 import { COLA_FILE, flattenCola, parseCatalogo, withClaudin } from './cola'
 import { QG_ART } from './cenario-arte'
 import { SPOTS, STATIONS, composeQg, pct, pomodoroOf, stationCol, withOutline, type Panel } from './cenario'
-import { CONTEXT_PRESETS, DEFAULT_PRESET, contextLevel, contextLine, contextWarn, presetById, readPercent } from './contexto'
+import { CONTEXT_PRESETS, DEFAULT_PRESET, HANDOFF, cacheHit, topCategories, contextLevel, contextLine, contextWarn, presetById, readPercent } from './contexto'
 import { CORAL, SKINS, lookFor, sprite } from './desenho'
 import { MINI_KINDS, parseFleetMap, pickMinis } from './minis'
 import { VECTOR_ICON, VECTOR_SIDE } from './icones-vetor'
@@ -794,21 +794,33 @@ async function toggleLights($: any) {
 }
 
 // O que os monitores do QG mostram: modelo, contexto, tokens, custo e limites. Nada aqui pode barrar o desenho.
-async function refreshPanel($: any) {
+// `deep` (fim de turno) também pede o raio-x do contexto, que custa mais; nos outros eventos ficam os últimos valores.
+async function refreshPanel($: any, deep = false) {
   try {
-    const p = await readPanel($)
-    await update($, panelInfo, () => p)
+    const p = await readPanel($, deep)
+    await update($, panelInfo, (prev: any) => (deep ? p : { ...p, cache: prev?.cache, raiox: prev?.raiox }))
   } catch {
     // sem painel
   }
 }
 
-async function readPanel($: any): Promise<Panel> {
+async function readPanel($: any, deep = false): Promise<Panel> {
   const p: Panel = {}
   try {
     p.model = await $.session.model()
   } catch {
     // sem modelo
+  }
+  if (deep) {
+    try {
+      const b = (await $.session.usage({ breakdown: 'summary' }))?.context?.breakdown
+      const hit = cacheHit(b?.apiUsage)
+      if (hit !== null) p.cache = hit
+      const top = topCategories(b)
+      if (top) p.raiox = top
+    } catch {
+      // sem raio-x: os monitores seguem sem as duas linhas
+    }
   }
   try {
     const u = await $.session.usage()
@@ -1288,6 +1300,7 @@ async function draw($: any, e: any, next: any) {
             // Janela de contexto: só mostra e sugere; compactar e limpar preenchem o prompt e quem envia é a pessoa.
             { key: 'a-ctx', label: contextLine(ctxP, ctxPre.levels), text: true, onPress: () => {} },
             { key: 'a-compact', label: 'compactar (/compact)', onPress: fill('/compact ') },
+            { key: 'a-handoff', label: 'handoff (chat novo)', onPress: fill(HANDOFF.text) },
             { key: 'a-clear', label: 'limpar contexto (/clear)', onPress: fill('/clear ') },
           ]
         : cat === 'ajustes'
@@ -1595,7 +1608,7 @@ async function draw($: any, e: any, next: any) {
   if (sceneOn) {
     const nowQ = await $.clock.now()
     const clock = new Date(nowQ)
-    const panel = { ...((await read($, panelInfo)) ?? {}), agents: fleetRows.length, tools: (await read($, turn)).cmds }
+    const panel = { ...((await read($, panelInfo)) ?? {}), agents: fleetRows.length, tools: (await read($, turn)).cmds, levels: presetById(await read($, ctxPreset)).levels }
     const art = composeQg(QG_ART.svg, {
       w: QG_ART.w,
       h: QG_ART.h,
@@ -1909,7 +1922,7 @@ export const register: Register = on => {
     } catch {
       // idem
     }
-    await refreshPanel($)
+    await refreshPanel($, true)
     return next(e)
   })
 
