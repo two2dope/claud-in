@@ -7,6 +7,7 @@ import { COLA_FILE, flattenCola, parseCatalogo, withClaudin } from './cola'
 import { QG_ART } from './cenario-arte'
 import { SPOTS, STATIONS, composeQg, pct, pomodoroOf, stationCol, withOutline, type Panel } from './cenario'
 import { dreamCandidates, findDream } from './dream'
+import { DEFAULT_PROFILE, nextProfile, profileAction, profileById } from './perfil'
 import { CONTEXT_PRESETS, DEFAULT_PRESET, HANDOFF, cacheHit, topCategories, contextLevel, contextLine, contextWarn, presetById, readPercent } from './contexto'
 import { CORAL, SKINS, lookFor, sprite } from './desenho'
 import { MINI_KINDS, parseFleetMap, pickMinis } from './minis'
@@ -65,6 +66,12 @@ const SHORTCUTS: { label: string; text: string }[] = [
   { label: 'explicar erro', text: 'Explique o último erro que apareceu e proponha o próximo passo.' },
   { label: 'rodar testes', text: 'Rode os testes do projeto e me diga o resultado.' },
   { label: 'próximo passo', text: 'Qual é o próximo passo mais útil agora? Responda em uma frase.' },
+  {
+    label: 'TRIZ',
+    text:
+      'Analise via TRIZ. 1) Contradição: formule "parâmetro A vs. parâmetro B" em uma frase. 2) IFR: como esta função seria entregue sem código ou infraestrutura nova? ' +
+      '3) Separação: qual princípio resolve (no tempo, no espaço, entre as partes e o todo, ou sob condição) e qual a mudança concreta.',
+  },
 ]
 const TOOLBOX_W = 56
 // Cores da caixa no painel lateral, como na ilustração do README.
@@ -123,6 +130,9 @@ const ctxPct = atom({ plugin: 'claudin', key: 'ctxPct' } as const, null as numbe
 const ctxLevel = atom({ plugin: 'claudin', key: 'ctxLevel' } as const, 0)
 // Faixa dos avisos de contexto (id de CONTEXT_PRESETS), escolhida em Ajustes e guardada em $.store.
 const ctxPreset = atom({ plugin: 'claudin', key: 'ctxPreset' } as const, DEFAULT_PRESET)
+// Perfil cognitivo escolhido em Ajustes (guardado) e o último que a pessoa mandou ao Claude (só na memória do mod).
+const profile = atom({ plugin: 'claudin', key: 'profile' } as const, DEFAULT_PROFILE)
+const profileTold = atom({ plugin: 'claudin', key: 'profileTold' } as const, null as string | null)
 // QG do Claudin no Mangue: a faixa de pixel art acima do mascote, ligada pelo botão 📡 (guardada em $.store).
 const cenario = atom({ plugin: 'claudin', key: 'cenario' } as const, false)
 // Interruptor da lanterna do QG: true apaga a luz da sala (guardado em $.store).
@@ -776,6 +786,17 @@ async function loadCtxPreset($: any) {
   await update($, ctxPreset, () => presetById(saved).id)
 }
 
+async function loadProfile($: any) {
+  const saved = await $.store.get('profile')
+  await update($, profile, () => profileById(saved).id)
+}
+
+async function cycleProfile($: any) {
+  const next = nextProfile(await read($, profile))
+  await $.store.set('profile', next.id)
+  await update($, profile, () => next.id)
+}
+
 async function cycleCtxPreset($: any) {
   const current = presetById(await read($, ctxPreset)).id
   const i = CONTEXT_PRESETS.findIndex(p => p.id === current)
@@ -1197,6 +1218,8 @@ async function draw($: any, e: any, next: any) {
   const colaG = await read($, colaGroup)
   const ctxP = await read($, ctxPct)
   const ctxPre = presetById(await read($, ctxPreset))
+  const curProfile = profileById(await read($, profile)).id
+  const profAct = profileAction(curProfile, await read($, profileTold))
   const cenarioOn = !!(await read($, cenario))
   const colaShown = !!colaPath && (await read($, colaOpen))
   const skinSel = await read($, skin)
@@ -1319,6 +1342,19 @@ async function draw($: any, e: any, next: any) {
             { key: 'a-compact', label: 'compactar (/compact)', onPress: fill('/compact ') },
             { key: 'a-handoff', label: 'handoff (chat novo)', onPress: fill(HANDOFF.text) },
             { key: 'a-clear', label: 'limpar contexto (/clear)', onPress: fill('/clear ') },
+            // Perfil cognitivo: fora do padrão, uma diretriz curta que só preenche o prompt; no padrão, nada aparece.
+            ...(profAct
+              ? [
+                  {
+                    key: 'a-perfil',
+                    label: profAct.label,
+                    onPress: async () => {
+                      await $.prompt.fill({ text: profAct.text, mode: 'replace' })
+                      await update($, profileTold, () => curProfile)
+                    },
+                  },
+                ]
+              : []),
           ]
         : cat === 'ajustes'
           ? [
@@ -1332,6 +1368,7 @@ async function draw($: any, e: any, next: any) {
               { key: 'greet', label: 'saudação do dia', onPress: async () => { await loadCofreDeadlines($); await greetToday($, true) } },
               { key: 'pet', label: 'afagar', onPress: () => speak($, 'ok', PETS[Math.floor(Math.random() * PETS.length)] ?? 'Presente.') },
               { key: 'ctx', label: `contexto: ${ctxPre.label}`, onPress: () => cycleCtxPreset($) },
+              { key: 'perfil', label: `perfil: ${profileById(curProfile).label}`, onPress: () => cycleProfile($) },
               {
                 key: 'side',
                 label: side ? '↔ prompt' : '↔ lateral',
@@ -1997,6 +2034,7 @@ export const register: Register = on => {
     await loadSkin($)
     await loadSize($)
     await loadCtxPreset($)
+    await loadProfile($)
     await loadCenario($)
     await refreshPanel($)
     await loadMinis($)
