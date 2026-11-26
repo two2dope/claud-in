@@ -1,0 +1,88 @@
+// A caixa de ferramentas: qual aba está aberta e o que cada objeto do QG abre.
+
+import { atom, read, update } from 'claude-code'
+
+import { SPOTS } from '../cenario'
+import { loadCofreDeadlines, loadCofreView, readCofre } from './cofre'
+import { loadColaView, loadCommands, readCola, readColaOpen, updateColaGroup, updateColaOpen } from './comandos'
+import { loadContext } from './contexto'
+import { speak } from './fala'
+import { readFleet } from './frota'
+import { andarAte } from './passeio'
+import { toggleLights, toggleNeon } from './qg'
+
+const boxOpen = atom({ plugin: 'claudin', key: 'boxOpen' } as const, false)
+const boxPage = atom({ plugin: 'claudin', key: 'boxPage' } as const, 0)
+const boxCat = atom({ plugin: 'claudin', key: 'boxCat' } as const, 'prompts')
+// Ordem das abas: Ações, Prompts, Comandos, Timer, Agenda, (Frota), (Cofre) e Ajustes por último.
+export const CATS = ['acoes', 'prompts', 'comandos', 'tempo', 'prazos']
+export const FLEET_CAT = 'frota' // a aba só aparece enquanto há agentes, para não alargar o menu à toa
+export const COFRE_CAT = 'cofre' // a aba só aparece com o cofre ligado
+export const SOBRE_CAT = 'sobre' // aba escondida: só a placa de madeira do QG abre
+export const CAT_LABEL: Record<string, string> = { prompts: 'Prompts', acoes: 'Ações', comandos: 'Comandos', ajustes: 'Ajustes', tempo: 'Timer', prazos: 'Agenda', frota: 'Frota', cofre: 'Cofre' }
+
+// Uma zona do QG abre a aba do que o objeto representa; sem o que abrir (frota vazia, cofre desligado) só o Claudin avisa.
+// Os menus gravam só o que muda: cada gravação redesenha o painel inteiro (com a faixa do QG).
+export async function openSpot($: any, id: string) {
+  const spot = SPOTS.find(s => s.id === id)
+  if (!spot) return
+  // O passeio até o objeto clicado vai por último, depois da resposta do menu, para o clique não esperar o redesenho.
+  if (spot.id === 'luz') return toggleLights($)
+  if (spot.id === 'neon') return toggleNeon($)
+  // Segundo clique no mesmo objeto com a aba dele aberta: fecha o menu.
+  const tab = spot.id === 'sobre' ? SOBRE_CAT : spot.tab
+  if ((await read($, boxOpen)) && (await read($, boxCat)) === tab) {
+    await update($, boxOpen, () => false)
+    return
+  }
+  if (spot.id === 'sobre') {
+    if ((await read($, boxPage)) !== 0) await update($, boxPage, () => 0)
+    if ((await readColaOpen($)) !== false) await updateColaOpen($, () => false)
+    if ((await read($, boxCat)) !== SOBRE_CAT) await update($, boxCat, () => SOBRE_CAT)
+    if ((await read($, boxOpen)) !== true) await update($, boxOpen, () => true)
+    await andarAte($, spot.cx)
+    return
+  }
+  if (spot.id === 'frota' && (await readFleet($)).length === 0) return speak($, 'idle', 'Nenhum agente por aqui. Os monitores acendem quando a frota trabalha.')
+  if (spot.id === 'cofre' && !(await readCofre($))) return speak($, 'idle', 'O cofre não está ligado: falta o cofre.json em <config>/claudin.')
+  if ((await read($, boxPage)) !== 0) await update($, boxPage, () => 0)
+  if ((await readColaOpen($)) !== false) await updateColaOpen($, () => false)
+  if ((await read($, boxCat)) !== spot.tab) await update($, boxCat, () => spot.tab)
+  if ((await read($, boxOpen)) !== true) await update($, boxOpen, () => true)
+  await andarAte($, spot.cx)
+  if (spot.tab === 'comandos') {
+    await loadCommands($)
+    if (await readCola($)) {
+      await loadColaView($)
+      await updateColaGroup($, () => '')
+      await updateColaOpen($, () => true)
+    }
+  }
+  if (spot.tab === 'prazos') await loadCofreDeadlines($)
+  if (spot.tab === 'cofre') await loadCofreView($)
+  if (spot.tab === 'acoes') await loadContext($)
+}
+
+export function readBoxCat($: any) {
+  return read($, boxCat)
+}
+
+export function updateBoxCat($: any, change: (value: typeof boxCat.initial) => typeof boxCat.initial) {
+  return update($, boxCat, change)
+}
+
+export function readBoxOpen($: any) {
+  return read($, boxOpen)
+}
+
+export function updateBoxOpen($: any, change: (value: typeof boxOpen.initial) => typeof boxOpen.initial) {
+  return update($, boxOpen, change)
+}
+
+export function readBoxPage($: any) {
+  return read($, boxPage)
+}
+
+export function updateBoxPage($: any, change: (value: typeof boxPage.initial) => typeof boxPage.initial) {
+  return update($, boxPage, change)
+}

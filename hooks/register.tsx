@@ -1,42 +1,36 @@
-import { atom, read, update, type Register } from 'claude-code'
+import type { Register } from 'claude-code'
 
-import type { Action, FleetRow, ModeKind, Mood, Say, TurnStats, Walk } from '../types'
+import type { ModeKind, Mood } from '../types'
 import { tabLabel } from './abas'
-import { composeQg, pct, pomodoroOf, SPOTS, stationCol, STATIONS, withOutline, type Panel } from './cenario'
+import { composeQg, pct, pomodoroOf, SPOTS, stationCol, STATIONS, withOutline } from './cenario'
 import { QG_ART } from './cenario-arte'
 import { HOT_FILE, mergeDeadlines } from './cofre'
 import { flattenCola, withClaudin } from './cola'
-import { cacheHit, contextLevel, contextLine, contextWarn, HANDOFF, presetById, topCategories } from './contexto'
+import { contextLevel, contextLine, HANDOFF, presetById } from './contexto'
 import { dayLabel, daysLabel, daysUntil, fmtLeft, pad2 } from './datas'
 import { CORAL, lookFor, SKINS, sprite } from './desenho'
-import { clip, failSay, finish, FLEET_MAX_ROWS, liveCount, orderRows, reconcile, revive, rowLine, shouldSaySpawn, spawnSay, summaryLine, upsert } from './frota'
+import { FLEET_MAX_ROWS, orderRows, rowLine, summaryLine } from './frota'
 import { VECTOR_ICON, VECTOR_SIDE } from './icones-vetor'
 import { pickMinis } from './minis'
 import { profileAction, profileById } from './perfil'
-import { addEntry, checkReminders, greetToday, loadDeadlines, loadReminders, readDdText, readDeadlines, readReminders, removeDeadline, removeReminder, updateDdText } from './sessao/agenda'
+import { addEntry, greetToday, loadDeadlines, loadReminders, readDdText, readDeadlines, readReminders, removeDeadline, removeReminder, updateDdText } from './sessao/agenda'
 import { cycleSize, cycleSkin, loadMinis, loadSize, loadSkin, loadSprites, readFleetMap, readMiniArt, readSizeIdx, readSkin, readSkinArt, readSprites, SIZES, skinLabel } from './sessao/aparencia'
 import { captureNote, loadCofre, loadCofreDeadlines, loadCofreView, readCofre, readCofreDeadlines, readCofreView, readNoteText, updateNoteText } from './sessao/cofre'
 import { dedupe, loadCola, loadColaView, loadCommands, loadFavs, loadShortcuts, readCmds, readCola, readColaGroup, readColaOpen, readColaQuery, readColaView, readExtraShortcuts, readFavs, readQuery, toggleFav, updateColaGroup, updateColaOpen, updateColaQuery, updateQuery } from './sessao/comandos'
-import { cycleCtxPreset, cycleProfile, loadContext, loadCtxPreset, loadProfile, readCtxLevel, readCtxPct, readCtxPreset, readProfile, readProfileTold, updateCtxLevel, updateProfileTold } from './sessao/contexto'
-import { readAction, readLog, readMode, readSay, setMode, speak, updateAction, updateMode, updateSay } from './sessao/fala'
+import { cycleCtxPreset, cycleProfile, loadContext, loadCtxPreset, loadProfile, readCtxPct, readCtxPreset, readProfile, readProfileTold, updateCtxLevel, updateProfileTold } from './sessao/contexto'
+import { readAction, readLog, readMode, readSay, setMode, speak, updateAction } from './sessao/fala'
+import { onAgentEnd, onAgentTool, onSpawn, readFleet, syncFleet } from './sessao/frota'
 import { paneIsUp, placeClaudin, readIsHidden, readIsLogOpen, readIsQuiet, readIsSide, updateIsHidden, updateIsLogOpen, updateIsQuiet, updateIsSide } from './sessao/lugar'
-import { cancelTimer, checkTimers, idOf, loadTimers, pauseTimer, readTick, readTimers, restartTimer, saveTimers, startTimer, type Timer } from './sessao/tempo'
-import { prefGet, prefSet } from './sessao/usuario'
-import { base, baseName, short } from './texto'
+import { CAT_LABEL, CATS, COFRE_CAT, FLEET_CAT, openSpot, readBoxCat, readBoxOpen, readBoxPage, SOBRE_CAT, updateBoxCat, updateBoxOpen, updateBoxPage } from './sessao/menu'
+import { MAX_X, readWalk, SCENE_SPAN, SCENE_X0, stroll } from './sessao/passeio'
+import { loadCenario, readCenario, readLightsOff, readNeonOn, readPanelInfo, refreshPanel, toggleCenario } from './sessao/qg'
+import { cancelTimer, idOf, loadTimers, pauseTimer, readTick, readTimers, restartTimer, saveTimers, startTimer, type Timer } from './sessao/tempo'
+import { afterTool, beforeTool, countAgent, readLastCmd, readLastFile, readTurn, resetTurn, sayTurnEnd } from './sessao/turno'
+import { baseName, short } from './texto'
 
-const walk = atom({ plugin: 'claudin', key: 'walk' } as const, { x: 0, dir: 1 } as Walk)
 const BORDER: Record<string, string> = { err: 'error', alert: 'warning', ok: 'success' }
-const boxOpen = atom({ plugin: 'claudin', key: 'boxOpen' } as const, false)
-const boxPage = atom({ plugin: 'claudin', key: 'boxPage' } as const, 0)
-const boxCat = atom({ plugin: 'claudin', key: 'boxCat' } as const, 'prompts')
-// Ordem das abas: Ações, Prompts, Comandos, Timer, Agenda, (Frota), (Cofre) e Ajustes por último.
-const CATS = ['acoes', 'prompts', 'comandos', 'tempo', 'prazos']
-const FLEET_CAT = 'frota' // a aba só aparece enquanto há agentes, para não alargar o menu à toa
-const COFRE_CAT = 'cofre' // a aba só aparece com o cofre ligado
-const SOBRE_CAT = 'sobre' // aba escondida: só a placa de madeira do QG abre
 const REPO_URL = 'https://github.com/two2dope/claud-in'
 const VERSION = '0.8.2' // igual ao plugin.json (um teste confere)
-const CAT_LABEL: Record<string, string> = { prompts: 'Prompts', acoes: 'Ações', comandos: 'Comandos', ajustes: 'Ajustes', tempo: 'Timer', prazos: 'Agenda', frota: 'Frota', cofre: 'Cofre' }
 const SHORTCUTS: { label: string; text: string }[] = [
   { label: 'resumir', text: 'Resuma em poucas linhas o que você fez até agora.' },
   { label: 'explicar erro', text: 'Explique o último erro que apareceu e proponha o próximo passo.' },
@@ -84,135 +78,15 @@ const rowFrac = (cols: number) => (2.2 * 360) / (76 * Math.max(20, cols))
 const PAGE = 4
 const PAGE_CMD = 3
 const PANE_RANGE = 14
-const lastCmd = atom({ plugin: 'claudin', key: 'lastCmd' } as const, '')
-const lastFile = atom({ plugin: 'claudin', key: 'lastFile' } as const, '')
-const turn = atom({ plugin: 'claudin', key: 'turn' } as const, { files: [], cmds: 0, errors: 0, agents: 0 } as TurnStats)
-const fleet = atom({ plugin: 'claudin', key: 'fleet' } as const, [] as FleetRow[])
-// QG do Claudin no Mangue: a faixa de pixel art acima do mascote, ligada pelo botão 📡 (guardada em $.store).
-const cenario = atom({ plugin: 'claudin', key: 'cenario' } as const, false)
-// Interruptor da lanterna do QG: true apaga a luz da sala (guardado em $.store).
-const lightsOff = atom({ plugin: 'claudin', key: 'lightsOff' } as const, false)
-// Segundo interruptor do QG: o modo neon (guardado em $.store).
-const neonOn = atom({ plugin: 'claudin', key: 'neonOn' } as const, false)
-// O que os monitores mostram, lido do engine nos eventos (início, envio, fim de turno) e não a cada desenho.
-const panelInfo = atom({ plugin: 'claudin', key: 'panelInfo' } as const, null as Panel | null)
 const MINI_ROLE: Record<string, string> = { siri: 'explorar', garca: 'planejar', guaiamum: 'executar', aratu: 'revisar', caranguejinho: 'outros' }
-
-// Comandos que merecem um aviso antes de rodar. Lista curta; não substitui as permissões do app.
-const RISKY = /\brm\s+(-[a-z]*r|-[a-z]*f)|git\s+push\b.*(--force|\s-f\b)|git\s+reset\s+--hard|git\s+clean\s+-[a-z]*f|drop\s+(table|database)|remove-item\b.*-recurse|\bdel\s+\/[sq]|\bformat\s+[a-z]:|mkfs|:\(\)\s*\{/i
-const SLOW_MS = 30000
 
 const chunk = <T,>(list: T[], n: number): T[][] =>
   Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n))
-
-const MAX_X = 36
-// No QG o passeio cobre a sala inteira: walk.x (0 a MAX_X) vira a fração SCENE_X0 + SCENE_SPAN * x / MAX_X da faixa.
-const SCENE_X0 = 0.08
-const SCENE_SPAN = 0.84
-// Trabalhando, o Claudin vai até o canto da sala que combina com o que faz (fração da largura da faixa).
-const SCENE_AT: Partial<Record<Mood, number>> = { code: 0.44, run: 0.776, read: 0.27, search: 0.6, think: 0.66, alert: 0.84 }
 
 const PETS = ['Anotado. Continuo de olho.', 'Pode seguir, eu cuido do resto.', 'Presente.', 'Precisa de algo?', 'Tudo sob controle.']
 
 const MODES: ModeKind[] = ['normal', 'cafe', 'cigarro', 'meditar', 'thuglife']
 const MODE_LABEL: Record<ModeKind, string> = { normal: 'normal', cafe: 'café', cigarro: 'cigarro', meditar: 'meditar', thuglife: 'thug life' }
-
-// Frota de subagentes. As linhas vêm dos eventos (rápidos) e são conferidas com $.agent.list() a cada tique.
-// Uma falha é dita uma única vez por agente (`told`); um agente interrompido pela pessoa não é falha a dizer.
-const told = new Set<string>()
-let lastSpawnSayAt = -Infinity
-
-async function commitFleet($: any, fn: (rows: FleetRow[]) => FleetRow[]) {
-  await update($, fleet, (rows: FleetRow[]) => fn(rows))
-  const rows = await read($, fleet)
-  for (const r of rows) {
-    if (r.state !== 'failed' || told.has(r.id)) continue
-    told.add(r.id)
-    const f = failSay(r)
-    await speak($, 'err', f.text, f.action)
-  }
-  for (const id of told) if (!rows.some(r => r.id === id)) told.delete(id)
-}
-
-async function syncFleet($: any) {
-  try {
-    let listed: any[] | null = null
-    try {
-      listed = await $.agent.list()
-    } catch {
-      listed = null // sem lista (sem sessão ligada, por exemplo): só a idade das linhas manda
-    }
-    const now = await $.clock.now()
-    await commitFleet($, rows => reconcile(rows, listed, now))
-  } catch {
-    // um erro da frota nunca pode parar o resto do tique do Claudin
-  }
-}
-
-// Volta a ficar parado depois de um tempo sem novidade. Com agente vivo, espera mais um intervalo:
-// o Claudin só descansa quando a frota esvazia.
-function settle($: any, seq: number, ms: number) {
-  return $.clock.after(ms, async () => {
-    const s = await readSay($)
-    if (s.seq !== seq) return
-    if (liveCount(await read($, fleet)) > 0) {
-      settle($, seq, ms)
-      return
-    }
-    await updateSay($, (x: Say): Say => ({ ...x, mood: 'idle', text: 'Aguardando.', seq: x.seq + 1 }))
-  })
-}
-
-// Passeia pela faixa enquanto está parado.
-async function stroll($: any) {
-  await checkTimers($)
-  await checkReminders($)
-  await syncFleet($)
-  const m = await readMode($)
-  if (m.kind === 'cigarro' && (await $.clock.now()) >= m.until) {
-    await updateMode($, () => ({ kind: 'normal', until: 0 }))
-    await updateSay($, (s: Say): Say => ({ mood: 'ok', text: 'De volta.', seq: s.seq + 1 }))
-    return
-  }
-  if (m.kind === 'meditar' || m.kind === 'cigarro') return
-  const s = await readSay($)
-  // No QG o Claudin anda até um objetivo: o canto do que está fazendo ou o objeto clicado. Chegando, fica um pouco.
-  if (await read($, cenario)) {
-    const at = SCENE_AT[s.mood as Mood]
-    const workGoal = at === undefined ? undefined : Math.round(((at - SCENE_X0) / SCENE_SPAN) * MAX_X)
-    if (workGoal === undefined && s.mood !== 'idle' && s.mood !== 'ok') return
-    // Só grava quando a posição muda: cada gravação redesenha o painel inteiro, com a faixa do QG.
-    const w0 = await read($, walk)
-    const w1 = stepToward(w0, workGoal ?? w0.goal)
-    if (w1.x !== w0.x || w1.dir !== w0.dir || w1.goal !== w0.goal) await update($, walk, () => w1)
-    return
-  }
-  if (s.mood !== 'idle' && s.mood !== 'ok') return
-  await update($, walk, (w: Walk) => {
-    const x = w.x + w.dir * 3
-    return x >= MAX_X ? { x: MAX_X, dir: -1 } : x <= 0 ? { x: 0, dir: 1 } : { x, dir: w.dir }
-  })
-}
-
-// Um passo no QG: rumo ao objetivo (mais ligeiro), parado um tempo ao chegar, ou passeando de borda a borda.
-// A pausa ao chegar conta fora do estado (restLeft): contar no estado redesenharia o painel a cada passo parado.
-let restLeft = 0
-function stepToward(w: Walk, goal: number | undefined): Walk {
-  if (goal !== undefined) {
-    const d = goal - w.x
-    if (Math.abs(d) <= 4) {
-      restLeft = 6 // chegou: fica uns 9 s de frente para o objeto
-      return { x: goal, dir: w.dir }
-    }
-    return { x: w.x + Math.sign(d) * 4, dir: Math.sign(d), goal }
-  }
-  if (restLeft > 0) {
-    restLeft--
-    return w
-  }
-  const x = w.x + w.dir * 2
-  return x >= MAX_X ? { x: MAX_X, dir: -1 } : x <= 0 ? { x: 0, dir: 1 } : { x, dir: w.dir }
-}
 
 // Tomatinho sendo espremido, em loop: o corpo achata e alarga, as folhas descem e o suco pinga.
 const TOMATO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14">
@@ -229,138 +103,6 @@ const TOMATO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14">
 <circle cx="7" cy="12.6" r=".6" fill="#e0402f"><animate attributeName="cy" values="11.5;13.6;11.5" dur=".9s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;1;0" dur=".9s" repeatCount="indefinite"/></circle>
 </svg>`
 
-async function loadCenario($: any) {
-  const saved = await prefGet($, 'cenario')
-  await update($, cenario, () => saved === true)
-  const off = await $.store.get('lightsOff')
-  await update($, lightsOff, () => off === true)
-  const neon = await $.store.get('neonOn')
-  await update($, neonOn, () => neon === true)
-}
-
-async function toggleNeon($: any) {
-  const next = !(await read($, neonOn))
-  await $.store.set('neonOn', next)
-  await update($, neonOn, () => next)
-  await speak($, 'idle', next ? 'Modo neon ligado.' : 'Modo neon desligado.')
-}
-
-async function toggleLights($: any) {
-  const next = !(await read($, lightsOff))
-  await $.store.set('lightsOff', next)
-  await update($, lightsOff, () => next)
-  await speak($, 'idle', next ? 'Luz apagada.' : 'Luz acesa.')
-}
-
-// O que os monitores do QG mostram: modelo, contexto, tokens, custo e limites. Nada aqui pode barrar o desenho.
-// `deep` (fim de turno) também pede o raio-x do contexto, que custa mais; nos outros eventos ficam os últimos valores.
-async function refreshPanel($: any, deep = false) {
-  try {
-    const p = await readPanel($, deep)
-    await update($, panelInfo, (prev: any) => (deep ? p : { ...p, cache: prev?.cache, raiox: prev?.raiox }))
-  } catch {
-    // sem painel
-  }
-}
-
-async function readPanel($: any, deep = false): Promise<Panel> {
-  const p: Panel = {}
-  try {
-    p.model = await $.session.model()
-  } catch {
-    // sem modelo
-  }
-  if (deep) {
-    try {
-      const b = (await $.session.usage({ breakdown: 'summary' }))?.context?.breakdown
-      const hit = cacheHit(b?.apiUsage)
-      if (hit !== null) p.cache = hit
-      const top = topCategories(b)
-      if (top) p.raiox = top
-    } catch {
-      // sem raio-x: os monitores seguem sem as duas linhas
-    }
-  }
-  try {
-    const u = await $.session.usage()
-    const c = u?.context
-    if (typeof c?.percent === 'number') p.ctx = Math.round(c.percent)
-    if (typeof c?.tokens === 'number') p.tokens = c.tokens
-    if (typeof c?.window === 'number') p.window = c.window
-    if (typeof u?.cost?.usd === 'number') p.usd = u.cost.usd
-    for (const r of Array.isArray(u?.rateLimits) ? u.rateLimits : []) {
-      if (/five|5h/i.test(String(r?.kind))) p.limit5h = r.percentUsed
-      if (/seven|7d/i.test(String(r?.kind))) p.limit7d = r.percentUsed
-    }
-  } catch {
-    // sem leitura
-  }
-  return p
-}
-
-// O QG só aparece no painel lateral: na linha do prompt ele e a caixa aberta empurram a conversa para cima.
-// Na linha do prompt, o 📡 liga o QG e leva o Claudin para o painel; no painel, ele liga e desliga.
-async function toggleCenario($: any, inPane: boolean) {
-  await refreshPanel($)
-  if (!inPane) {
-    await prefSet($, 'cenario', true)
-    await update($, cenario, () => true)
-    if ((await placeClaudin($, true)) !== 'lateral') await speak($, 'idle', 'O QG mora no painel lateral, e não consegui abrir o painel agora.')
-    return
-  }
-  const next = !(await read($, cenario))
-  await prefSet($, 'cenario', next)
-  await update($, cenario, () => next)
-}
-
-// Uma zona do QG abre a aba do que o objeto representa; sem o que abrir (frota vazia, cofre desligado) só o Claudin avisa.
-// Os menus gravam só o que muda: cada gravação redesenha o painel inteiro (com a faixa do QG).
-async function openSpot($: any, id: string) {
-  const spot = SPOTS.find(s => s.id === id)
-  if (!spot) return
-  // O Claudin anda até o objeto clicado (o passo acontece no passeio) e fica um pouco por lá. Vai por último, depois
-  // da resposta do menu, para o clique não esperar o redesenho da caminhada.
-  const walkThere = async () => {
-    const goal = Math.round(Math.max(0, Math.min(1, (spot.cx - SCENE_X0) / SCENE_SPAN)) * MAX_X)
-    const w = await read($, walk)
-    if (w.goal !== goal && w.x !== goal) await update($, walk, (): Walk => ({ x: w.x, dir: goal >= w.x ? 1 : -1, goal }))
-  }
-  if (spot.id === 'luz') return toggleLights($)
-  if (spot.id === 'neon') return toggleNeon($)
-  // Segundo clique no mesmo objeto com a aba dele aberta: fecha o menu.
-  const tab = spot.id === 'sobre' ? SOBRE_CAT : spot.tab
-  if ((await read($, boxOpen)) && (await read($, boxCat)) === tab) {
-    await update($, boxOpen, () => false)
-    return
-  }
-  if (spot.id === 'sobre') {
-    if ((await read($, boxPage)) !== 0) await update($, boxPage, () => 0)
-    if ((await readColaOpen($)) !== false) await updateColaOpen($, () => false)
-    if ((await read($, boxCat)) !== SOBRE_CAT) await update($, boxCat, () => SOBRE_CAT)
-    if ((await read($, boxOpen)) !== true) await update($, boxOpen, () => true)
-    await walkThere()
-    return
-  }
-  if (spot.id === 'frota' && (await read($, fleet)).length === 0) return speak($, 'idle', 'Nenhum agente por aqui. Os monitores acendem quando a frota trabalha.')
-  if (spot.id === 'cofre' && !(await readCofre($))) return speak($, 'idle', 'O cofre não está ligado: falta o cofre.json em <config>/claudin.')
-  if ((await read($, boxPage)) !== 0) await update($, boxPage, () => 0)
-  if ((await readColaOpen($)) !== false) await updateColaOpen($, () => false)
-  if ((await read($, boxCat)) !== spot.tab) await update($, boxCat, () => spot.tab)
-  if ((await read($, boxOpen)) !== true) await update($, boxOpen, () => true)
-  await walkThere()
-  if (spot.tab === 'comandos') {
-    await loadCommands($)
-    if (await readCola($)) {
-      await loadColaView($)
-      await updateColaGroup($, () => '')
-      await updateColaOpen($, () => true)
-    }
-  }
-  if (spot.tab === 'prazos') await loadCofreDeadlines($)
-  if (spot.tab === 'cofre') await loadCofreView($)
-  if (spot.tab === 'acoes') await loadContext($)
-}
-
 async function draw($: any, e: any, next: any) {
   if (e.props?.hasSurvey || (await readIsHidden($))) return next(e)
   const s = await readSay($)
@@ -370,14 +112,14 @@ async function draw($: any, e: any, next: any) {
   const isPane = e.component === 'Pane'
   if (side && !isPane && (await paneIsUp($))) return next(e)
   const size = SIZES[await readSizeIdx($)] ?? SIZES[0]!
-  const w = await read($, walk)
+  const w = await readWalk($)
   const thoughts = await readLog($)
   const showLog = await readIsLogOpen($)
   const m = await readMode($)
   const act = await readAction($)
-  const open = await read($, boxOpen)
-  const catRaw = await read($, boxCat)
-  const page = await read($, boxPage)
+  const open = await readBoxOpen($)
+  const catRaw = await readBoxCat($)
+  const page = await readBoxPage($)
   const allCmds = await readCmds($)
   const q = await readQuery($)
   const favList = await readFavs($)
@@ -396,7 +138,7 @@ async function draw($: any, e: any, next: any) {
   const ctxPre = presetById(await readCtxPreset($))
   const curProfile = profileById(await readProfile($)).id
   const profAct = profileAction(curProfile, await readProfileTold($))
-  const cenarioOn = !!(await read($, cenario))
+  const cenarioOn = !!(await readCenario($))
   const colaShown = !!colaPath && (await readColaOpen($))
   const skinSel = await readSkin($)
   const skinSprites = await readSkinArt($)
@@ -404,15 +146,15 @@ async function draw($: any, e: any, next: any) {
   const miniSprites = await readMiniArt($)
   const userFleetMap = await readFleetMap($)
   const noteTxt = await readNoteText($)
-  const fleetRows = await read($, fleet)
+  const fleetRows = await readFleet($)
   const nowF = fleetRows.length > 0 ? await $.clock.now() : 0
   const fleetLine = summaryLine(fleetRows, nowF)
   const cats = [...CATS, ...(fleetRows.length > 0 ? [FLEET_CAT] : []), ...(cofreRoot ? [COFRE_CAT] : []), 'ajustes']
   const cat = cats.includes(catRaw) || catRaw === SOBRE_CAT ? catRaw : 'prompts' // aba que sumiu (frota vazia, cofre desligado) não prende a caixa
   const nowT = activeTimers.length > 0 ? (await readTick($)) || (await $.clock.now()) : 0
   const extras = await readExtraShortcuts($)
-  const cmd = await read($, lastCmd)
-  const file = await read($, lastFile)
+  const cmd = await readLastCmd($)
+  const file = await readLastFile($)
   const { Box, Text, Button, Svg, Input, Link } = $.ui.resolve(e) as any
   const cols = typeof e.props?.bodyColumns === 'number' ? e.props.bodyColumns : 100
   const reserved = open ? TOOLBOX_W + 2 : 14
@@ -437,16 +179,16 @@ async function draw($: any, e: any, next: any) {
   const glyph = { idle: '(•ᴗ•)', think: '(•_•?)', read: '(•‿•)📖', code: '⌨(•̀ᴗ•́)', run: '(•̀ᴗ•́)⚙', search: '(•ᴗ•)🔍', ok: '\\(^ᴗ^)/', err: '(x_x)', alert: '(•o•)!' }[s.mood as Mood]
 
   const pick = (c: string) => async () => {
-    if ((await read($, boxPage)) !== 0) await update($, boxPage, () => 0)
+    if ((await readBoxPage($)) !== 0) await updateBoxPage($, () => 0)
     if ((await readColaOpen($)) !== false) await updateColaOpen($, () => false)
-    if ((await read($, boxCat)) !== c) await update($, boxCat, () => c)
+    if ((await readBoxCat($)) !== c) await updateBoxCat($, () => c)
     if (c === 'comandos') await loadCommands($)
     if (c === 'acoes') await loadContext($)
     if (c === 'prazos') await loadCofreDeadlines($)
     if (c === COFRE_CAT) await loadCofreView($)
   }
   const toggleCola = async () => {
-    await update($, boxPage, () => 0)
+    await updateBoxPage($, () => 0)
     if (!colaShown) await loadColaView($)
     await updateColaGroup($, () => '')
     await updateColaOpen($, () => !colaShown)
@@ -463,7 +205,7 @@ async function draw($: any, e: any, next: any) {
               key: r.key,
               label: r.label,
               onPress: async () => {
-                await update($, boxPage, () => 0)
+                await updateBoxPage($, () => 0)
                 await updateColaGroup($, (v: string) => (v === r.group ? '' : r.group ?? ''))
               },
             }
@@ -703,7 +445,7 @@ async function draw($: any, e: any, next: any) {
               onSubmit={() => items.find(x => !x.text)?.onPress?.({})}
               onInput={(v: string) => {
                 updateColaQuery($, () => v)
-                update($, boxPage, () => 0)
+                updateBoxPage($, () => 0)
               }}
             />
           ) : (
@@ -714,7 +456,7 @@ async function draw($: any, e: any, next: any) {
               onSubmit={() => items[0]?.onPress?.({})}
               onInput={(v: string) => {
                 updateQuery($, () => v)
-                update($, boxPage, () => 0)
+                updateBoxPage($, () => 0)
               }}
             />
           )}
@@ -775,9 +517,9 @@ async function draw($: any, e: any, next: any) {
         <Box key="pager-row" flexDirection="row" justifyContent="space-between" alignItems="center" width="100%">
           {pages > 1 ? (
             <Box key="pager" flexDirection="row" columnGap={2}>
-              {pg > 0 ? <Button key="prev" plain label="‹ anterior" onPress={() => update($, boxPage, () => pg - 1)} /> : <Text dimColor>‹ anterior</Text>}
+              {pg > 0 ? <Button key="prev" plain label="‹ anterior" onPress={() => updateBoxPage($, () => pg - 1)} /> : <Text dimColor>‹ anterior</Text>}
               <Text dimColor>{pg + 1}/{pages}</Text>
-              {pg < pages - 1 ? <Button key="next" plain label="próxima ›" onPress={() => update($, boxPage, () => pg + 1)} /> : <Text dimColor>próxima ›</Text>}
+              {pg < pages - 1 ? <Button key="next" plain label="próxima ›" onPress={() => updateBoxPage($, () => pg + 1)} /> : <Text dimColor>próxima ›</Text>}
             </Box>
           ) : (
             <Box key="pager-gap" />
@@ -793,9 +535,9 @@ async function draw($: any, e: any, next: any) {
       <Box flexDirection="row" columnGap={1}>
         {Svg ? iconButton('sc', 'antena', 'antena: liga o QG', () => toggleCenario($, isPane), cenarioOn && isPane ? '▾' : '') : null}
         {Svg && !open ? (
-          iconButton('tb', 'caixa', 'caixa de ferramentas', () => update($, boxOpen, (v: boolean) => !v))
+          iconButton('tb', 'caixa', 'caixa de ferramentas', () => updateBoxOpen($, (v: boolean) => !v))
         ) : (
-          <Button key="tb" label={open ? '✕' : '🧰'} onPress={() => update($, boxOpen, (v: boolean) => !v)} />
+          <Button key="tb" label={open ? '✕' : '🧰'} onPress={() => updateBoxOpen($, (v: boolean) => !v)} />
         )}
       </Box>
       {open ? (
@@ -844,18 +586,18 @@ async function draw($: any, e: any, next: any) {
   const spriteCells = Math.ceil(size.w / 8)
   const sceneFrac = SCENE_X0 + (SCENE_SPAN * Math.max(0, Math.min(MAX_X, w.x))) / MAX_X
   const sceneX = Math.max(0, Math.min(cols - spriteCells - 1, Math.round(sceneFrac * cols - spriteCells / 2)))
-  const lightsOffNow = sceneOn && !!(await read($, lightsOff))
+  const lightsOffNow = sceneOn && !!(await readLightsOff($))
   if (sceneOn) {
     const nowQ = await $.clock.now()
     const clock = new Date(nowQ)
-    const panel = { ...((await read($, panelInfo)) ?? {}), agents: fleetRows.length, tools: (await read($, turn)).cmds, levels: presetById(await readCtxPreset($)).levels }
+    const panel = { ...((await readPanelInfo($)) ?? {}), agents: fleetRows.length, tools: (await readTurn($)).cmds, levels: presetById(await readCtxPreset($)).levels }
     const art = composeQg(QG_ART.svg, {
       w: QG_ART.w,
       h: QG_ART.h,
       minutes: clock.getHours() * 60 + clock.getMinutes(),
       pomo: pomodoroOf(activeTimers, nowQ),
-      lightsOff: !!(await read($, lightsOff)),
-      neon: !!(await read($, neonOn)),
+      lightsOff: !!(await readLightsOff($)),
+      neon: !!(await readNeonOn($)),
       panel,
       working: !!e.props?.isWorking,
     })
@@ -986,44 +728,11 @@ async function hideRow($: any, e: any, next: any) {
   return next(e)
 }
 
-// Resumo do fim do turno principal, com o aviso de contexto quando ele sobe de nível.
-async function sayTurnEnd($: any, e: any) {
-  const ok = e.reason === 'answer'
-  const st = await read($, turn)
-  const parts = [
-    st.files.length ? `${st.files.length} arquivo${st.files.length > 1 ? 's' : ''} editado${st.files.length > 1 ? 's' : ''}` : '',
-    st.cmds ? `${st.cmds} comando${st.cmds > 1 ? 's' : ''}` : '',
-    st.errors ? `${st.errors} falha${st.errors > 1 ? 's' : ''}` : '',
-    st.agents ? `${st.agents} agente${st.agents > 1 ? 's' : ''}` : '',
-  ].filter(Boolean)
-  const summary = parts.length ? `Pronto: ${parts.join(', ')}.` : 'Pronto. Nada a reportar.'
-  // Janela de contexto: avisa uma vez ao subir de nível; descer (depois de /compact ou /clear) rearma.
-  const pct = await loadContext($)
-  const levels = presetById(await readCtxPreset($)).levels
-  const warn = pct === null || !ok ? null : contextWarn(await readCtxLevel($), pct, levels)
-  // Sem leitura nada muda; turno interrompido não marca o nível como visto (o aviso sai no próximo).
-  if (pct !== null && ok) await updateCtxLevel($, () => contextLevel(pct, levels))
-  const next1: Action | null =
-    st.errors > 0
-      ? { label: 'investigar falhas', text: 'Houve falhas neste turno. Resuma o que falhou e proponha como corrigir.' }
-      : st.files.length > 0
-        ? { label: 'rodar testes', text: 'Rode os testes do projeto e me diga o resultado.' }
-        : null
-  await speak(
-    $,
-    ok ? (st.errors ? 'err' : warn?.mood === 'alert' ? 'alert' : 'ok') : 'err',
-    ok ? (warn ? `${summary} ${warn.text}` : summary) : e.reason === 'aborted' ? 'Interrompido.' : 'O turno terminou com erro.',
-    ok ? (st.errors > 0 ? next1 : warn?.action ?? next1) : null,
-  )
-  const s = await readSay($)
-  settle($, s.seq, 20000)
-}
-
 export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     // O balão e a contagem nunca podem barrar o envio do prompt: o que falhar é engolido.
     try {
-      await update($, turn, () => ({ files: [], cmds: 0, errors: 0, agents: 0 }))
+      await resetTurn($)
       await speak($, 'think', 'Analisando.')
       await refreshPanel($)
     } catch {
@@ -1032,28 +741,14 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // Um subagente nasce: a linha entra na frota e, no máximo uma vez a cada SPAWN_SAY_MS, o balão avisa.
+  // Um subagente nasce: o turno conta mais um e a frota ganha a linha dele.
   on('agent.spawn', async ($, e: any, next) => {
     const result: any = await next(e)
     try {
       if (result?.agentId) {
         const now = await $.clock.now()
-        await update($, turn, (s: TurnStats) => ({ ...s, agents: s.agents + 1 }))
-        await commitFleet($, rows =>
-          upsert(rows, result.agentId, now, r => ({
-            ...revive(r, now),
-            type: clip(e.subagentType || r.type, 40),
-            description: clip(e.description || r.description, 120),
-            model: result.model ?? r.model,
-          })),
-        )
-        told.delete(result.agentId) // um agente retomado que falhar de novo é anunciado de novo
-        if (shouldSaySpawn(lastSpawnSayAt, now)) {
-          lastSpawnSayAt = now
-          const rows = await read($, fleet)
-          const row = rows.find(r => r.id === result.agentId)
-          if (row) await speak($, 'think', spawnSay(row, liveCount(rows)))
-        }
+        await countAgent($)
+        await onSpawn($, e, result, now)
       }
     } catch {
       // o Claudin nunca fica entre o Claude e o subagente
@@ -1065,63 +760,20 @@ export const register: Register = on => {
     if (e.agentId) {
       // Ferramenta de subagente só atualiza a linha dele: sem balão, sem lastCmd, sem contagem do turno principal.
       try {
-        const now = await $.clock.now()
-        told.delete(e.agentId)
-        await commitFleet($, rows => upsert(rows, e.agentId, now, r => ({ ...revive(r, now), tools: r.tools + 1, lastTool: String(e.tool) })))
+        await onAgentTool($, e)
       } catch {
         // idem
       }
       return next(e)
     }
-    const t = e.tool as string
-    const line: [Mood, string] =
-      t === 'Read' ? ['read', `Lendo ${base(e.file_path)}.`]
-      : t === 'Edit' || t === 'Write' ? ['code', `Editando ${base(e.file_path)}.`]
-      : t === 'Bash' ? ['run', `Rodando: ${short(e.command, 30)}`]
-      : t === 'Grep' || t === 'Glob' ? ['search', `Buscando ${short(e.pattern, 24)}.`]
-      : t === 'WebSearch' || t === 'WebFetch' ? ['search', 'Pesquisando na web.']
-      : t === 'Agent' ? ['think', 'Subagente em campo.']
-      : ['run', `Usando ${t}.`]
-    const target = t === 'Bash' ? short(e.command, 30) : base(e.file_path) || t
-    const isRisky = t === 'Bash' && typeof e.command === 'string' && RISKY.test(e.command)
-    let slow: { cancel: () => void } | null = null
-    try {
-      if (isRisky) {
-        await speak($, 'alert', `Cuidado: ${short(e.command, 40)} pode apagar ou sobrescrever coisas. Confira antes de aprovar.`)
-      } else {
-        await speak($, line[0], line[1])
-      }
-      if (t === 'Bash' && typeof e.command === 'string') await update($, lastCmd, () => e.command)
-      if ((t === 'Edit' || t === 'Write') && e.file_path) await update($, lastFile, () => e.file_path)
-      await update($, turn, (s: TurnStats) => ({
-        ...s,
-        files: (t === 'Edit' || t === 'Write') && e.file_path && !s.files.includes(e.file_path) ? [...s.files, e.file_path] : s.files,
-        cmds: t === 'Bash' ? s.cmds + 1 : s.cmds,
-        errors: s.errors,
-      }))
-      slow = $.clock.after(SLOW_MS, () => {
-        speak($, 'run', `Ainda rodando: ${target} (${SLOW_MS / 1000} s+).`)
-      })
-    } catch {
-      // o balão não pode impedir a ferramenta
-    }
+    const watch = await beforeTool($, e)
     let ran: any
     try {
       ran = await next(e)
     } finally {
-      slow?.cancel()
+      watch.slow?.cancel()
     }
-    try {
-      if (ran && (ran.isError === true || ran.deny !== undefined)) {
-        await update($, turn, (s: TurnStats) => ({ ...s, errors: s.errors + 1 }))
-        await speak($, 'err', `Falhou: ${t === 'Bash' ? short(e.command, 28) : `${t} ${target}`}. Quer que eu investigue?`, {
-          label: 'investigar',
-          text: `Investigue por que falhou: ${t === 'Bash' ? e.command : `${t} em ${e.file_path ?? ''}`}. Explique a causa e proponha o próximo passo.`,
-        })
-      }
-    } catch {
-      // idem
-    }
+    await afterTool($, e, ran, watch.target)
     return ran
   })
 
@@ -1148,9 +800,7 @@ export const register: Register = on => {
     if (e.agentId) {
       // Fim do turno de um subagente: desfecho na frota, sem o resumo do turno principal.
       try {
-        const now = await $.clock.now()
-        if (e.reason === 'aborted') told.add(e.agentId)
-        await commitFleet($, rows => finish(rows, e.agentId, e.reason === 'answer' ? 'done' : 'failed', now))
+        await onAgentEnd($, e)
       } catch {
         // idem
       }
