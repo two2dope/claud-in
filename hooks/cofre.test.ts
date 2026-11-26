@@ -351,7 +351,7 @@ describe('auditoria: cofre.json do jeito que o Windows escreve', () => {
   })
 
   test('caminho do Windows colado sem escapar a barra ainda vale', () => {
-    expect(parseCofreConfig('{ "path": "C:\\Users\\Thomáz\\cofre" }')).toBe('C:/Users/Thomáz/cofre')
+    expect(parseCofreConfig('{ "path": "C:\\Users\\João\\cofre" }')).toBe('C:/Users/João/cofre')
   })
 
   test('barra que o JSON leria como \\n ou \\t não vira quebra de linha no meio do caminho', () => {

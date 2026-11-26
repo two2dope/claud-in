@@ -5,7 +5,7 @@ const BS = String.fromCharCode(92)
 const slashes = (p: string) => p.split(BS).join('/').replace(/\/+$/, '')
 
 // O Claude Code nomeia a pasta do projeto trocando por "-" tudo que não é letra ou número do ASCII:
-// "C:\Users\Thomáz\Projetos\app" vira "C--Users-Thom-z-Projetos-app".
+// "C:\Users\João\Projetos\app" vira "C--Users-Jo-o-Projetos-app".
 export const dreamSlug = (cwd: string): string => slashes(cwd).replace(/[^A-Za-z0-9]/g, '-')
 
 export const MEMORY_FILE = 'MEMORY.md'

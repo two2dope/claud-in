@@ -12,7 +12,7 @@ const MD = [
 
 describe('dream: índice da memória do Claude', () => {
   test('o slug troca tudo que não é letra ou número ASCII por "-", como o Claude Code', () => {
-    expect(dreamSlug('C:\\Users\\Thomáz\\Projetos\\01_dev-systems\\03_plugins-antigravity\\claudin-mod')).toBe('C--Users-Thom-z-Projetos-01-dev-systems-03-plugins-antigravity-claudin-mod')
+    expect(dreamSlug('C:\\Users\\João\\Projetos\\01_dev-systems\\03_plugins-antigravity\\claudin-mod')).toBe('C--Users-Jo-o-Projetos-01-dev-systems-03-plugins-antigravity-claudin-mod')
     expect(dreamSlug('C:/Users/x/app/')).toBe('C--Users-x-app')
   })
 
