@@ -1,42 +1,33 @@
 import { atom, read, update, type Register } from 'claude-code'
 
-import type { Action, ColaView, FleetRow, ModeKind, Mood, Say, TurnStats, Walk } from '../types'
+import type { Action, FleetRow, ModeKind, Mood, Say, TurnStats, Walk } from '../types'
 import { tabLabel } from './abas'
 import { composeQg, pct, pomodoroOf, SPOTS, stationCol, STATIONS, withOutline, type Panel } from './cenario'
 import { QG_ART } from './cenario-arte'
-import { HOT_FILE, mergeDeadlines, resolveCofre } from './cofre'
-import { COLA_FILE, flattenCola, parseCatalogo, withClaudin } from './cola'
-import { cacheHit, CONTEXT_PRESETS, contextLevel, contextLine, contextWarn, DEFAULT_PRESET, HANDOFF, presetById, readPercent, topCategories } from './contexto'
+import { HOT_FILE, mergeDeadlines } from './cofre'
+import { flattenCola, withClaudin } from './cola'
+import { cacheHit, contextLevel, contextLine, contextWarn, HANDOFF, presetById, topCategories } from './contexto'
 import { dayLabel, daysLabel, daysUntil, fmtLeft, pad2 } from './datas'
 import { CORAL, lookFor, SKINS, sprite } from './desenho'
 import { clip, failSay, finish, FLEET_MAX_ROWS, liveCount, orderRows, reconcile, revive, rowLine, shouldSaySpawn, spawnSay, summaryLine, upsert } from './frota'
 import { VECTOR_ICON, VECTOR_SIDE } from './icones-vetor'
-import { MINI_KINDS, parseFleetMap, pickMinis } from './minis'
-import { miniSvg } from './minis-arte'
-import { DEFAULT_PROFILE, nextProfile, profileAction, profileById } from './perfil'
+import { pickMinis } from './minis'
+import { profileAction, profileById } from './perfil'
 import { addEntry, checkReminders, greetToday, loadDeadlines, loadReminders, readDdText, readDeadlines, readReminders, removeDeadline, removeReminder, updateDdText } from './sessao/agenda'
+import { cycleSize, cycleSkin, loadMinis, loadSize, loadSkin, loadSprites, readFleetMap, readMiniArt, readSizeIdx, readSkin, readSkinArt, readSprites, SIZES, skinLabel } from './sessao/aparencia'
 import { captureNote, loadCofre, loadCofreDeadlines, loadCofreView, readCofre, readCofreDeadlines, readCofreView, readNoteText, updateNoteText } from './sessao/cofre'
+import { dedupe, loadCola, loadColaView, loadCommands, loadFavs, loadShortcuts, readCmds, readCola, readColaGroup, readColaOpen, readColaQuery, readColaView, readExtraShortcuts, readFavs, readQuery, toggleFav, updateColaGroup, updateColaOpen, updateColaQuery, updateQuery } from './sessao/comandos'
+import { cycleCtxPreset, cycleProfile, loadContext, loadCtxPreset, loadProfile, readCtxLevel, readCtxPct, readCtxPreset, readProfile, readProfileTold, updateCtxLevel, updateProfileTold } from './sessao/contexto'
 import { readAction, readLog, readMode, readSay, setMode, speak, updateAction, updateMode, updateSay } from './sessao/fala'
 import { paneIsUp, placeClaudin, readIsHidden, readIsLogOpen, readIsQuiet, readIsSide, updateIsHidden, updateIsLogOpen, updateIsQuiet, updateIsSide } from './sessao/lugar'
 import { cancelTimer, checkTimers, idOf, loadTimers, pauseTimer, readTick, readTimers, restartTimer, saveTimers, startTimer, type Timer } from './sessao/tempo'
-import { dataRoots, prefGet, prefSet, userDir } from './sessao/usuario'
+import { prefGet, prefSet } from './sessao/usuario'
 import { base, baseName, short } from './texto'
 
-const sprites = atom({ plugin: 'claudin', key: 'sprites' } as const, {} as Record<string, string>)
 const walk = atom({ plugin: 'claudin', key: 'walk' } as const, { x: 0, dir: 1 } as Walk)
-type Cmd = { name: string; description: string }
 const BORDER: Record<string, string> = { err: 'error', alert: 'warning', ok: 'success' }
-const sizeIdx = atom({ plugin: 'claudin', key: 'sizeIdx' } as const, 0)
-const SIZES: { w: number; h: number; label: string }[] = [
-  { w: 64, h: 48, label: 'médio' },
-  { w: 44, h: 33, label: 'pequeno' },
-  { w: 84, h: 63, label: 'grande' },
-]
 const boxOpen = atom({ plugin: 'claudin', key: 'boxOpen' } as const, false)
 const boxPage = atom({ plugin: 'claudin', key: 'boxPage' } as const, 0)
-const cmds = atom({ plugin: 'claudin', key: 'cmds' } as const, [] as Cmd[])
-const query = atom({ plugin: 'claudin', key: 'query' } as const, '')
-const favs = atom({ plugin: 'claudin', key: 'favs' } as const, [] as string[])
 const boxCat = atom({ plugin: 'claudin', key: 'boxCat' } as const, 'prompts')
 // Ordem das abas: Ações, Prompts, Comandos, Timer, Agenda, (Frota), (Cofre) e Ajustes por último.
 const CATS = ['acoes', 'prompts', 'comandos', 'tempo', 'prazos']
@@ -93,26 +84,10 @@ const rowFrac = (cols: number) => (2.2 * 360) / (76 * Math.max(20, cols))
 const PAGE = 4
 const PAGE_CMD = 3
 const PANE_RANGE = 14
-const extraShortcuts = atom({ plugin: 'claudin', key: 'extraShortcuts' } as const, [] as Action[])
 const lastCmd = atom({ plugin: 'claudin', key: 'lastCmd' } as const, '')
 const lastFile = atom({ plugin: 'claudin', key: 'lastFile' } as const, '')
 const turn = atom({ plugin: 'claudin', key: 'turn' } as const, { files: [], cmds: 0, errors: 0, agents: 0 } as TurnStats)
 const fleet = atom({ plugin: 'claudin', key: 'fleet' } as const, [] as FleetRow[])
-// Cola da Oficina (só leitura): caminho do catalogo.json em <config>/claudin/cola.json, ou null com a aba desligada.
-// Fica dentro de Comandos: o botão 📋 ao lado da busca alterna para a lista da oficina. A vista é relida toda vez que abre, então a oficina pode crescer sem reiniciar.
-const cola = atom({ plugin: 'claudin', key: 'cola' } as const, null as string | null)
-const colaView = atom({ plugin: 'claudin', key: 'colaView' } as const, null as ColaView | null)
-const colaQuery = atom({ plugin: 'claudin', key: 'colaQuery' } as const, '')
-const colaOpen = atom({ plugin: 'claudin', key: 'colaOpen' } as const, false)
-const colaGroup = atom({ plugin: 'claudin', key: 'colaGroup' } as const, '') // plugin aberto na lista (um de cada vez)
-// Janela de contexto: a última leitura (porcentagem) e o nível já avisado, para avisar uma vez por nível.
-const ctxPct = atom({ plugin: 'claudin', key: 'ctxPct' } as const, null as number | null)
-const ctxLevel = atom({ plugin: 'claudin', key: 'ctxLevel' } as const, 0)
-// Faixa dos avisos de contexto (id de CONTEXT_PRESETS), escolhida em Ajustes e guardada em $.store.
-const ctxPreset = atom({ plugin: 'claudin', key: 'ctxPreset' } as const, DEFAULT_PRESET)
-// Perfil cognitivo escolhido em Ajustes (guardado) e o último que a pessoa mandou ao Claude (só na memória do mod).
-const profile = atom({ plugin: 'claudin', key: 'profile' } as const, DEFAULT_PROFILE)
-const profileTold = atom({ plugin: 'claudin', key: 'profileTold' } as const, null as string | null)
 // QG do Claudin no Mangue: a faixa de pixel art acima do mascote, ligada pelo botão 📡 (guardada em $.store).
 const cenario = atom({ plugin: 'claudin', key: 'cenario' } as const, false)
 // Interruptor da lanterna do QG: true apaga a luz da sala (guardado em $.store).
@@ -121,38 +96,15 @@ const lightsOff = atom({ plugin: 'claudin', key: 'lightsOff' } as const, false)
 const neonOn = atom({ plugin: 'claudin', key: 'neonOn' } as const, false)
 // O que os monitores mostram, lido do engine nos eventos (início, envio, fim de turno) e não a cada desenho.
 const panelInfo = atom({ plugin: 'claudin', key: 'panelInfo' } as const, null as Panel | null)
-// Skins: o padrão é a Mangue. 'classico' é o Claudin chapado de antes (e o único que usa os sprites soltos do usuário).
-// Pastas sprites/<skin>/<pose>.svg do usuário viram skins de arte própria. A escolha fica em $.store.
-const DEFAULT_SKIN = 'mangue'
-const CLASSIC_SKIN = 'classico'
-const skin = atom({ plugin: 'claudin', key: 'skin' } as const, DEFAULT_SKIN)
-const skinArt = atom({ plugin: 'claudin', key: 'skinArt' } as const, {} as Record<string, string>)
-// Miniaturas da frota: arte por criatura (sprites/frota/<criatura>) e o mapa tipo -> criatura do usuário (fleet-map.json).
-const miniArt = atom({ plugin: 'claudin', key: 'miniArt' } as const, {} as Record<string, string>)
-const fleetMap = atom({ plugin: 'claudin', key: 'fleetMap' } as const, {} as Record<string, string>)
 const MINI_ROLE: Record<string, string> = { siri: 'explorar', garca: 'planejar', guaiamum: 'executar', aratu: 'revisar', caranguejinho: 'outros' }
-const skinNames = atom({ plugin: 'claudin', key: 'skinNames' } as const, [] as string[])
 
 // Comandos que merecem um aviso antes de rodar. Lista curta; não substitui as permissões do app.
 const RISKY = /\brm\s+(-[a-z]*r|-[a-z]*f)|git\s+push\b.*(--force|\s-f\b)|git\s+reset\s+--hard|git\s+clean\s+-[a-z]*f|drop\s+(table|database)|remove-item\b.*-recurse|\bdel\s+\/[sq]|\bformat\s+[a-z]:|mkfs|:\(\)\s*\{/i
 const SLOW_MS = 30000
 
-// Skills criadas pelo usuário aparecem tanto como /nome quanto como /pacote:nome. Agrupa pelo nome-base e pela
-// descrição e mantém a forma mais curta; um /pacote:nome com descrição diferente é outro comando e fica.
-const dedupe = (list: Cmd[]): Cmd[] => {
-  const best = new Map<string, Cmd>()
-  for (const c of list) {
-    const key = `${baseName(c.name)}|${c.description}`
-    const cur = best.get(key)
-    if (!cur || c.name.length < cur.name.length) best.set(key, c)
-  }
-  return list.filter(c => best.get(`${baseName(c.name)}|${c.description}`) === c)
-}
-
 const chunk = <T,>(list: T[], n: number): T[][] =>
   Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n))
 
-const MOODS = ['idle', 'think', 'read', 'code', 'run', 'search', 'ok', 'err', 'alert']
 const MAX_X = 36
 // No QG o passeio cobre a sala inteira: walk.x (0 a MAX_X) vira a fração SCENE_X0 + SCENE_SPAN * x / MAX_X da faixa.
 const SCENE_X0 = 0.08
@@ -277,45 +229,6 @@ const TOMATO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14">
 <circle cx="7" cy="12.6" r=".6" fill="#e0402f"><animate attributeName="cy" values="11.5;13.6;11.5" dur=".9s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;1;0" dur=".9s" repeatCount="indefinite"/></circle>
 </svg>`
 
-// Lê a ocupação da janela de contexto. Sem leitura (falha, ainda sem resposta) devolve null, sem lançar.
-async function loadContext($: any): Promise<number | null> {
-  let pct: number | null = null
-  try {
-    pct = readPercent(await $.session.usage())
-  } catch {
-    pct = null
-  }
-  await update($, ctxPct, () => pct)
-  return pct
-}
-
-async function loadCtxPreset($: any) {
-  const saved = await $.store.get('ctxPreset')
-  await update($, ctxPreset, () => presetById(saved).id)
-}
-
-async function loadProfile($: any) {
-  const saved = await $.store.get('profile')
-  await update($, profile, () => profileById(saved).id)
-}
-
-async function cycleProfile($: any) {
-  const next = nextProfile(await read($, profile))
-  await $.store.set('profile', next.id)
-  await update($, profile, () => next.id)
-}
-
-async function cycleCtxPreset($: any) {
-  const current = presetById(await read($, ctxPreset)).id
-  const i = CONTEXT_PRESETS.findIndex(p => p.id === current)
-  const next = CONTEXT_PRESETS[(i + 1) % CONTEXT_PRESETS.length] ?? presetById(DEFAULT_PRESET)
-  await $.store.set('ctxPreset', next.id)
-  await update($, ctxPreset, () => next.id)
-  // O nível já avisado passa a valer pela faixa nova, para ela não disparar de imediato por um valor que a pessoa já viu.
-  const seen = await read($, ctxPct)
-  await update($, ctxLevel, () => contextLevel(seen, next.levels))
-}
-
 async function loadCenario($: any) {
   const saved = await prefGet($, 'cenario')
   await update($, cenario, () => saved === true)
@@ -422,7 +335,7 @@ async function openSpot($: any, id: string) {
   }
   if (spot.id === 'sobre') {
     if ((await read($, boxPage)) !== 0) await update($, boxPage, () => 0)
-    if ((await read($, colaOpen)) !== false) await update($, colaOpen, () => false)
+    if ((await readColaOpen($)) !== false) await updateColaOpen($, () => false)
     if ((await read($, boxCat)) !== SOBRE_CAT) await update($, boxCat, () => SOBRE_CAT)
     if ((await read($, boxOpen)) !== true) await update($, boxOpen, () => true)
     await walkThere()
@@ -431,16 +344,16 @@ async function openSpot($: any, id: string) {
   if (spot.id === 'frota' && (await read($, fleet)).length === 0) return speak($, 'idle', 'Nenhum agente por aqui. Os monitores acendem quando a frota trabalha.')
   if (spot.id === 'cofre' && !(await readCofre($))) return speak($, 'idle', 'O cofre não está ligado: falta o cofre.json em <config>/claudin.')
   if ((await read($, boxPage)) !== 0) await update($, boxPage, () => 0)
-  if ((await read($, colaOpen)) !== false) await update($, colaOpen, () => false)
+  if ((await readColaOpen($)) !== false) await updateColaOpen($, () => false)
   if ((await read($, boxCat)) !== spot.tab) await update($, boxCat, () => spot.tab)
   if ((await read($, boxOpen)) !== true) await update($, boxOpen, () => true)
   await walkThere()
   if (spot.tab === 'comandos') {
     await loadCommands($)
-    if (await read($, cola)) {
+    if (await readCola($)) {
       await loadColaView($)
-      await update($, colaGroup, () => '')
-      await update($, colaOpen, () => true)
+      await updateColaGroup($, () => '')
+      await updateColaOpen($, () => true)
     }
   }
   if (spot.tab === 'prazos') await loadCofreDeadlines($)
@@ -448,229 +361,15 @@ async function openSpot($: any, id: string) {
   if (spot.tab === 'acoes') await loadContext($)
 }
 
-// Cola: mesmo formato do cofre.json ({ "path": "..." }), mas aponta para o arquivo catalogo.json.
-async function loadCola($: any) {
-  const user = await userDir($)
-  let home: string | undefined
-  try {
-    home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? undefined
-  } catch {
-    home = undefined
-  }
-  const file = user ? `${user}/${COLA_FILE}` : null
-  const path = file
-    ? await resolveCofre(async () => ((await $.fs.exists(file)) ? await $.fs.read(file) : null), (p: string) => $.fs.exists(p), home)
-    : null
-  await update($, cola, () => path)
-}
-
-async function loadColaView($: any) {
-  const path = await read($, cola)
-  if (!path) return update($, colaView, () => null)
-  try {
-    const parsed = parseCatalogo(await $.fs.read(path))
-    await update($, colaView, () => ({ readable: parsed !== null, groups: parsed?.groups ?? [], scripts: parsed?.scripts ?? [] }))
-  } catch {
-    await update($, colaView, () => ({ readable: false, groups: [], scripts: [] }))
-  }
-}
-
-// Lê um sprite: SVG vale como está; PNG vira <image> dentro de um SVG de 64x48, pixelado.
-async function readSprite($: any, path: string, ext: string): Promise<string> {
-  if (ext === 'svg') return await $.fs.read(path)
-  const { base64 } = await $.fs.read(path, { as: 'bytes' })
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 48"><image href="data:image/png;base64,${base64}" width="64" height="48" preserveAspectRatio="xMidYMid meet" style="image-rendering:pixelated"/></svg>`
-}
-
-async function loadSprites($: any) {
-  const found: Record<string, string> = {}
-  const roots = await dataRoots($)
-  for (const m of MOODS) {
-    done: for (const root of roots) {
-      for (const ext of ['svg', 'png']) {
-        const path = `${root}/sprites/${m}.${ext}`
-        if (!(await $.fs.exists(path))) continue
-        found[m] = await readSprite($, path, ext)
-        break done
-      }
-    }
-  }
-  await update($, sprites, () => found)
-}
-
-// Skins: as do plugin (Mangue, Maré, Malungo) são o mesmo Claudin com outra paleta e vêm do código, então herdam
-// movimento, olhar e modos. Cada pasta de <config>/claudin/sprites/<nome>/ com poses em SVG vira uma skin de arte própria.
-// "frota" guarda as miniaturas, não é skin.
-const SKIN_RESERVED = ['frota', CLASSIC_SKIN]
-const SKIN_LABEL: Record<string, string> = { mare: 'maré', [CLASSIC_SKIN]: 'clássico' }
-const skinLabel = (name: string) => SKIN_LABEL[name] ?? (name || DEFAULT_SKIN)
-
-async function listSkins($: any): Promise<string[]> {
-  const found = new Set<string>()
-  for (const root of await dataRoots($)) {
-    try {
-      for (const e of await $.fs.list(`${root}/sprites`)) if (e.kind === 'dir' && !SKIN_RESERVED.includes(e.name) && !SKINS[e.name]) found.add(e.name)
-    } catch {
-      // pasta sem sprites/: nenhuma skin ali
-    }
-  }
-  return [...Object.keys(SKINS), ...[...found].sort(), CLASSIC_SKIN]
-}
-
-// Pose que a skin não tem fica de fora e o desenho padrão cobre.
-async function loadSkinArt($: any, name: string) {
-  const found: Record<string, string> = {}
-  if (name && name !== CLASSIC_SKIN && !SKINS[name]) {
-    const roots = await dataRoots($)
-    for (const m of MOODS) {
-      done: for (const root of roots) {
-        for (const ext of ['svg']) { // o desktop não desenha PNG embutido: skins só em SVG
-          const path = `${root}/sprites/${name}/${m}.${ext}`
-          try {
-            if (!(await $.fs.exists(path))) continue
-            found[m] = await readSprite($, path, ext)
-          } catch {
-            continue
-          }
-          break done
-        }
-      }
-    }
-  }
-  await update($, skinArt, () => found)
-}
-
-async function loadMinis($: any) {
-  const found: Record<string, string> = {}
-  const roots = await dataRoots($)
-  for (const kind of MINI_KINDS) {
-    done: for (const root of roots) {
-      for (const ext of ['svg']) {
-        const path = `${root}/sprites/frota/${kind}.${ext}`
-        try {
-          if (!(await $.fs.exists(path))) continue
-          found[kind] = await readSprite($, path, ext)
-        } catch {
-          continue
-        }
-        break done
-      }
-    }
-  }
-  for (const kind of MINI_KINDS) found[kind] ??= miniSvg(kind) // sem arquivo do usuário, a criatura sai do código
-  await update($, miniArt, () => found)
-  let map: Record<string, string> = {}
-  for (const root of roots) {
-    try {
-      if (await $.fs.exists(`${root}/fleet-map.json`)) {
-        map = parseFleetMap(String(await $.fs.read(`${root}/fleet-map.json`)))
-        break
-      }
-    } catch {
-      map = {}
-    }
-  }
-  await update($, fleetMap, () => map)
-}
-
-async function loadSize($: any) {
-  const saved = await prefGet($, 'sizeIdx')
-  if (typeof saved === 'number' && saved >= 0 && saved < SIZES.length) await update($, sizeIdx, () => saved)
-}
-
-async function cycleSize($: any) {
-  const next = ((await read($, sizeIdx)) + 1) % SIZES.length
-  await prefSet($, 'sizeIdx', next)
-  await update($, sizeIdx, () => next)
-}
-
-async function loadSkin($: any) {
-  const names = await listSkins($)
-  await update($, skinNames, () => names)
-  const saved = await prefGet($, 'skin')
-  const hasOwnSprites = Object.keys(await read($, sprites)).length > 0
-  const chosen = typeof saved === 'string' && names.includes(saved) ? saved : hasOwnSprites ? CLASSIC_SKIN : DEFAULT_SKIN
-  await update($, skin, () => chosen)
-  await loadSkinArt($, chosen)
-}
-
-async function cycleSkin($: any) {
-  const all = await read($, skinNames)
-  const next = all[(all.indexOf(await read($, skin)) + 1) % all.length] ?? DEFAULT_SKIN
-  await prefSet($, 'skin', next)
-  await update($, skin, () => next)
-  await loadSkinArt($, next)
-}
-
-// Atalhos do usuário: shortcuts.json, lista de { label, text }. O da pasta do usuário vence o do plugin.
-async function loadShortcuts($: any) {
-  let path: string | undefined
-  for (const root of await dataRoots($)) {
-    if (await $.fs.exists(`${root}/shortcuts.json`)) {
-      path = `${root}/shortcuts.json`
-      break
-    }
-  }
-  if (!path) return
-  try {
-    const list = JSON.parse(await $.fs.read(path))
-    const ok = Array.isArray(list) ? list.filter((x: any) => typeof x?.label === 'string' && typeof x?.text === 'string') : []
-    await update($, extraShortcuts, () => ok.slice(0, 12))
-  } catch {
-    await update($, extraShortcuts, () => [])
-  }
-}
-
-// Canivete "/": comandos que a pessoa pode rodar agora (internos, de plugins e de MCP) e favoritos guardados entre sessões.
-async function loadCommands($: any) {
-  const list = await $.command.list()
-  await update($, cmds, () => list.slice(0, 400).map((c: any) => ({ name: String(c.name), description: String(c.description ?? '') })))
-}
-
-// Favoritos: os do usuário ficam em $.store. Na primeira vez, entram os de favorites-seed.json (uma vez só,
-// para um favorito removido depois não voltar).
-async function loadFavs($: any) {
-  const raw = await $.store.get('favs')
-  let list: string[] = Array.isArray(raw) ? raw.filter((x: unknown) => typeof x === 'string') : []
-  if (!(await $.store.get('favsSeeded'))) {
-    let path: string | undefined
-    for (const root of await dataRoots($)) {
-      if (await $.fs.exists(`${root}/favorites-seed.json`)) {
-        path = `${root}/favorites-seed.json`
-        break
-      }
-    }
-    if (path) {
-      try {
-        const seed = JSON.parse(await $.fs.read(path))
-        if (Array.isArray(seed)) list = [...list, ...seed.filter((x: unknown) => typeof x === 'string' && !list.includes(x))]
-      } catch {
-        // seed inválido: segue sem ele
-      }
-    }
-    await $.store.set('favs', list)
-    await $.store.set('favsSeeded', true)
-  }
-  await update($, favs, () => list)
-}
-
-async function toggleFav($: any, name: string) {
-  const cur = await read($, favs)
-  const same = (f: string) => f === name || baseName(f) === baseName(name)
-  const next = cur.some(same) ? cur.filter((n: string) => !same(n)) : [...cur, name]
-  await $.store.set('favs', next)
-  await update($, favs, () => next)
-}
-
 async function draw($: any, e: any, next: any) {
   if (e.props?.hasSurvey || (await readIsHidden($))) return next(e)
   const s = await readSay($)
-  const custom = await read($, sprites)
+  const custom = await readSprites($)
   const quiet = await readIsQuiet($)
   const side = await readIsSide($)
   const isPane = e.component === 'Pane'
   if (side && !isPane && (await paneIsUp($))) return next(e)
-  const size = SIZES[await read($, sizeIdx)] ?? SIZES[0]!
+  const size = SIZES[await readSizeIdx($)] ?? SIZES[0]!
   const w = await read($, walk)
   const thoughts = await readLog($)
   const showLog = await readIsLogOpen($)
@@ -679,9 +378,9 @@ async function draw($: any, e: any, next: any) {
   const open = await read($, boxOpen)
   const catRaw = await read($, boxCat)
   const page = await read($, boxPage)
-  const allCmds = await read($, cmds)
-  const q = await read($, query)
-  const favList = await read($, favs)
+  const allCmds = await readCmds($)
+  const q = await readQuery($)
+  const favList = await readFavs($)
   const activeTimers = await readTimers($)
   const dls = mergeDeadlines(await readDeadlines($), await readCofreDeadlines($))
   const rems = await readReminders($)
@@ -689,21 +388,21 @@ async function draw($: any, e: any, next: any) {
   const nowDl = dls.length > 0 ? await $.clock.now() : 0
   const cofreRoot = await readCofre($)
   const cv = await readCofreView($)
-  const colaPath = await read($, cola)
-  const colaV = await read($, colaView)
-  const colaQ = await read($, colaQuery)
-  const colaG = await read($, colaGroup)
-  const ctxP = await read($, ctxPct)
-  const ctxPre = presetById(await read($, ctxPreset))
-  const curProfile = profileById(await read($, profile)).id
-  const profAct = profileAction(curProfile, await read($, profileTold))
+  const colaPath = await readCola($)
+  const colaV = await readColaView($)
+  const colaQ = await readColaQuery($)
+  const colaG = await readColaGroup($)
+  const ctxP = await readCtxPct($)
+  const ctxPre = presetById(await readCtxPreset($))
+  const curProfile = profileById(await readProfile($)).id
+  const profAct = profileAction(curProfile, await readProfileTold($))
   const cenarioOn = !!(await read($, cenario))
-  const colaShown = !!colaPath && (await read($, colaOpen))
-  const skinSel = await read($, skin)
-  const skinSprites = await read($, skinArt)
+  const colaShown = !!colaPath && (await readColaOpen($))
+  const skinSel = await readSkin($)
+  const skinSprites = await readSkinArt($)
   const skinDef = SKINS[skinSel]
-  const miniSprites = await read($, miniArt)
-  const userFleetMap = await read($, fleetMap)
+  const miniSprites = await readMiniArt($)
+  const userFleetMap = await readFleetMap($)
   const noteTxt = await readNoteText($)
   const fleetRows = await read($, fleet)
   const nowF = fleetRows.length > 0 ? await $.clock.now() : 0
@@ -711,7 +410,7 @@ async function draw($: any, e: any, next: any) {
   const cats = [...CATS, ...(fleetRows.length > 0 ? [FLEET_CAT] : []), ...(cofreRoot ? [COFRE_CAT] : []), 'ajustes']
   const cat = cats.includes(catRaw) || catRaw === SOBRE_CAT ? catRaw : 'prompts' // aba que sumiu (frota vazia, cofre desligado) não prende a caixa
   const nowT = activeTimers.length > 0 ? (await readTick($)) || (await $.clock.now()) : 0
-  const extras = await read($, extraShortcuts)
+  const extras = await readExtraShortcuts($)
   const cmd = await read($, lastCmd)
   const file = await read($, lastFile)
   const { Box, Text, Button, Svg, Input, Link } = $.ui.resolve(e) as any
@@ -739,7 +438,7 @@ async function draw($: any, e: any, next: any) {
 
   const pick = (c: string) => async () => {
     if ((await read($, boxPage)) !== 0) await update($, boxPage, () => 0)
-    if ((await read($, colaOpen)) !== false) await update($, colaOpen, () => false)
+    if ((await readColaOpen($)) !== false) await updateColaOpen($, () => false)
     if ((await read($, boxCat)) !== c) await update($, boxCat, () => c)
     if (c === 'comandos') await loadCommands($)
     if (c === 'acoes') await loadContext($)
@@ -749,8 +448,8 @@ async function draw($: any, e: any, next: any) {
   const toggleCola = async () => {
     await update($, boxPage, () => 0)
     if (!colaShown) await loadColaView($)
-    await update($, colaGroup, () => '')
-    await update($, colaOpen, () => !colaShown)
+    await updateColaGroup($, () => '')
+    await updateColaOpen($, () => !colaShown)
   }
   const fill = (text: string) => () => $.prompt.fill({ text, mode: 'replace' })
 
@@ -765,7 +464,7 @@ async function draw($: any, e: any, next: any) {
               label: r.label,
               onPress: async () => {
                 await update($, boxPage, () => 0)
-                await update($, colaGroup, (v: string) => (v === r.group ? '' : r.group ?? ''))
+                await updateColaGroup($, (v: string) => (v === r.group ? '' : r.group ?? ''))
               },
             }
           }
@@ -827,7 +526,7 @@ async function draw($: any, e: any, next: any) {
                     label: profAct.label,
                     onPress: async () => {
                       await $.prompt.fill({ text: profAct.text, mode: 'replace' })
-                      await update($, profileTold, () => curProfile)
+                      await updateProfileTold($, () => curProfile)
                     },
                   },
                 ]
@@ -1003,7 +702,7 @@ async function draw($: any, e: any, next: any) {
               value={colaQ}
               onSubmit={() => items.find(x => !x.text)?.onPress?.({})}
               onInput={(v: string) => {
-                update($, colaQuery, () => v)
+                updateColaQuery($, () => v)
                 update($, boxPage, () => 0)
               }}
             />
@@ -1014,7 +713,7 @@ async function draw($: any, e: any, next: any) {
               value={q}
               onSubmit={() => items[0]?.onPress?.({})}
               onInput={(v: string) => {
-                update($, query, () => v)
+                updateQuery($, () => v)
                 update($, boxPage, () => 0)
               }}
             />
@@ -1149,7 +848,7 @@ async function draw($: any, e: any, next: any) {
   if (sceneOn) {
     const nowQ = await $.clock.now()
     const clock = new Date(nowQ)
-    const panel = { ...((await read($, panelInfo)) ?? {}), agents: fleetRows.length, tools: (await read($, turn)).cmds, levels: presetById(await read($, ctxPreset)).levels }
+    const panel = { ...((await read($, panelInfo)) ?? {}), agents: fleetRows.length, tools: (await read($, turn)).cmds, levels: presetById(await readCtxPreset($)).levels }
     const art = composeQg(QG_ART.svg, {
       w: QG_ART.w,
       h: QG_ART.h,
@@ -1300,10 +999,10 @@ async function sayTurnEnd($: any, e: any) {
   const summary = parts.length ? `Pronto: ${parts.join(', ')}.` : 'Pronto. Nada a reportar.'
   // Janela de contexto: avisa uma vez ao subir de nível; descer (depois de /compact ou /clear) rearma.
   const pct = await loadContext($)
-  const levels = presetById(await read($, ctxPreset)).levels
-  const warn = pct === null || !ok ? null : contextWarn(await read($, ctxLevel), pct, levels)
+  const levels = presetById(await readCtxPreset($)).levels
+  const warn = pct === null || !ok ? null : contextWarn(await readCtxLevel($), pct, levels)
   // Sem leitura nada muda; turno interrompido não marca o nível como visto (o aviso sai no próximo).
-  if (pct !== null && ok) await update($, ctxLevel, () => contextLevel(pct, levels))
+  if (pct !== null && ok) await updateCtxLevel($, () => contextLevel(pct, levels))
   const next1: Action | null =
     st.errors > 0
       ? { label: 'investigar falhas', text: 'Houve falhas neste turno. Resuma o que falhou e proponha como corrigir.' }
@@ -1437,8 +1136,8 @@ export const register: Register = on => {
     try {
       // Janela nova: atualiza a leitura e rearma o aviso para quando ela encher de novo.
       const after = await loadContext($)
-      const lv = presetById(await read($, ctxPreset)).levels
-      await update($, ctxLevel, () => contextLevel(after, lv))
+      const lv = presetById(await readCtxPreset($)).levels
+      await updateCtxLevel($, () => contextLevel(after, lv))
     } catch {
       // idem
     }
