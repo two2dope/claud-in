@@ -1,23 +1,25 @@
 import { atom, read, update, type Register } from 'claude-code'
 
-import type { Action, CofreView, ColaView, DreamView, FleetRow, ModeKind, Mood, Say, TurnStats, Walk } from '../types'
+import type { Action, ColaView, FleetRow, ModeKind, Mood, Say, TurnStats, Walk } from '../types'
 import { tabLabel } from './abas'
 import { composeQg, pct, pomodoroOf, SPOTS, stationCol, STATIONS, withOutline, type Panel } from './cenario'
 import { QG_ART } from './cenario-arte'
-import { COFRE_FILE, countPending, freeNoteName, healthNotes, HOT_FILE, hotLine, isSafeNoteName, mergeDeadlines, noteFileStem, NOTES_DIR, parseHot, parseHotDeadlines, parseHotLists, PENDING_FILE, resolveCofre } from './cofre'
+import { HOT_FILE, mergeDeadlines, resolveCofre } from './cofre'
 import { COLA_FILE, flattenCola, parseCatalogo, withClaudin } from './cola'
 import { cacheHit, CONTEXT_PRESETS, contextLevel, contextLine, contextWarn, DEFAULT_PRESET, HANDOFF, presetById, readPercent, topCategories } from './contexto'
-import { dayKey, dayLabel, daysLabel, daysUntil, fmtLeft, pad2, parseDeadline, parseReminder, type Deadline, type Reminder } from './datas'
+import { dayLabel, daysLabel, daysUntil, fmtLeft, pad2 } from './datas'
 import { CORAL, lookFor, SKINS, sprite } from './desenho'
-import { dreamCandidates, findDream } from './dream'
 import { clip, failSay, finish, FLEET_MAX_ROWS, liveCount, orderRows, reconcile, revive, rowLine, shouldSaySpawn, spawnSay, summaryLine, upsert } from './frota'
 import { VECTOR_ICON, VECTOR_SIDE } from './icones-vetor'
 import { MINI_KINDS, parseFleetMap, pickMinis } from './minis'
 import { miniSvg } from './minis-arte'
 import { DEFAULT_PROFILE, nextProfile, profileAction, profileById } from './perfil'
+import { addEntry, checkReminders, greetToday, loadDeadlines, loadReminders, readDdText, readDeadlines, readReminders, removeDeadline, removeReminder, updateDdText } from './sessao/agenda'
+import { captureNote, loadCofre, loadCofreDeadlines, loadCofreView, readCofre, readCofreDeadlines, readCofreView, readNoteText, updateNoteText } from './sessao/cofre'
 import { readAction, readLog, readMode, readSay, setMode, speak, updateAction, updateMode, updateSay } from './sessao/fala'
 import { paneIsUp, placeClaudin, readIsHidden, readIsLogOpen, readIsQuiet, readIsSide, updateIsHidden, updateIsLogOpen, updateIsQuiet, updateIsSide } from './sessao/lugar'
-import { dataRoots, prefGet, prefSet, trimEnd, userDir } from './sessao/usuario'
+import { cancelTimer, checkTimers, idOf, loadTimers, pauseTimer, readTick, readTimers, restartTimer, saveTimers, startTimer, type Timer } from './sessao/tempo'
+import { dataRoots, prefGet, prefSet, userDir } from './sessao/usuario'
 import { base, baseName, short } from './texto'
 
 const sprites = atom({ plugin: 'claudin', key: 'sprites' } as const, {} as Record<string, string>)
@@ -35,13 +37,6 @@ const boxPage = atom({ plugin: 'claudin', key: 'boxPage' } as const, 0)
 const cmds = atom({ plugin: 'claudin', key: 'cmds' } as const, [] as Cmd[])
 const query = atom({ plugin: 'claudin', key: 'query' } as const, '')
 const favs = atom({ plugin: 'claudin', key: 'favs' } as const, [] as string[])
-const reminders = atom({ plugin: 'claudin', key: 'reminders' } as const, [] as Reminder[])
-const deadlines = atom({ plugin: 'claudin', key: 'deadlines' } as const, [] as Deadline[])
-const ddText = atom({ plugin: 'claudin', key: 'ddText' } as const, '')
-type Timer = { label: string; endsAt: number; ms?: number; id?: string; paused?: number }
-const idOf = (t: Timer) => t.id ?? String(t.endsAt)
-const timers = atom({ plugin: 'claudin', key: 'timers' } as const, [] as Timer[])
-const tick = atom({ plugin: 'claudin', key: 'tick' } as const, 0)
 const boxCat = atom({ plugin: 'claudin', key: 'boxCat' } as const, 'prompts')
 // Ordem das abas: Ações, Prompts, Comandos, Timer, Agenda, (Frota), (Cofre) e Ajustes por último.
 const CATS = ['acoes', 'prompts', 'comandos', 'tempo', 'prazos']
@@ -103,11 +98,6 @@ const lastCmd = atom({ plugin: 'claudin', key: 'lastCmd' } as const, '')
 const lastFile = atom({ plugin: 'claudin', key: 'lastFile' } as const, '')
 const turn = atom({ plugin: 'claudin', key: 'turn' } as const, { files: [], cmds: 0, errors: 0, agents: 0 } as TurnStats)
 const fleet = atom({ plugin: 'claudin', key: 'fleet' } as const, [] as FleetRow[])
-// Caminho do cofre (só leitura), ou null com o recurso desligado.
-const cofre = atom({ plugin: 'claudin', key: 'cofre' } as const, null as string | null)
-// Prazos lidos do _hot do cofre: espelho só de leitura, sem gravar de volta (ids começam com "cofre:").
-// Vista da aba Cofre: o que o _hot diz hoje, já em texto curto. null até a primeira leitura.
-const cofreView = atom({ plugin: 'claudin', key: 'cofreView' } as const, null as CofreView | null)
 // Cola da Oficina (só leitura): caminho do catalogo.json em <config>/claudin/cola.json, ou null com a aba desligada.
 // Fica dentro de Comandos: o botão 📋 ao lado da busca alterna para a lista da oficina. A vista é relida toda vez que abre, então a oficina pode crescer sem reiniciar.
 const cola = atom({ plugin: 'claudin', key: 'cola' } as const, null as string | null)
@@ -142,9 +132,6 @@ const miniArt = atom({ plugin: 'claudin', key: 'miniArt' } as const, {} as Recor
 const fleetMap = atom({ plugin: 'claudin', key: 'fleetMap' } as const, {} as Record<string, string>)
 const MINI_ROLE: Record<string, string> = { siri: 'explorar', garca: 'planejar', guaiamum: 'executar', aratu: 'revisar', caranguejinho: 'outros' }
 const skinNames = atom({ plugin: 'claudin', key: 'skinNames' } as const, [] as string[])
-const noteText = atom({ plugin: 'claudin', key: 'noteText' } as const, '')
-const NOTE_MAX = 4000
-const cofreDeadlines = atom({ plugin: 'claudin', key: 'cofreDeadlines' } as const, [] as Deadline[])
 
 // Comandos que merecem um aviso antes de rodar. Lista curta; não substitui as permissões do app.
 const RISKY = /\brm\s+(-[a-z]*r|-[a-z]*f)|git\s+push\b.*(--force|\s-f\b)|git\s+reset\s+--hard|git\s+clean\s+-[a-z]*f|drop\s+(table|database)|remove-item\b.*-recurse|\bdel\s+\/[sq]|\bformat\s+[a-z]:|mkfs|:\(\)\s*\{/i
@@ -275,57 +262,6 @@ function stepToward(w: Walk, goal: number | undefined): Walk {
   return x >= MAX_X ? { x: MAX_X, dir: -1 } : x <= 0 ? { x: 0, dir: 1 } : { x, dir: w.dir }
 }
 
-// Timers: guardados em $.store com o instante de término, então sobrevivem a um recarregamento do mod.
-async function loadTimers($: any) {
-  const raw = await $.store.get('timers')
-  const list: Timer[] = Array.isArray(raw)
-    ? raw.filter((t: any) => t && typeof t.label === 'string' && typeof t.endsAt === 'number')
-    : []
-  await update($, timers, () => list)
-}
-
-async function saveTimers($: any, list: Timer[]) {
-  await $.store.set('timers', list)
-  await update($, timers, () => list)
-}
-
-async function startTimer($: any, label: string, minutes: number) {
-  const now = await $.clock.now()
-  const cur = await read($, timers)
-  const id = `${now}-${Math.floor(Math.random() * 1e6)}`
-  await saveTimers($, [...cur, { label, endsAt: now + minutes * 60000, ms: minutes * 60000, id }])
-  await speak($, 'ok', `${label.charAt(0).toUpperCase()}${label.slice(1)} iniciado.`)
-}
-
-// A cada passo do relógio: dispara os timers vencidos (o aviso atravessa os modos silenciosos, é pedido do usuário)
-// e redesenha o tempo restante enquanto houver timer ativo.
-// Toca sounds/timer.wav. $.audio.play não toca no Windows, então usa o SoundPlayer do PowerShell, sem esperar o fim.
-function playChime($: any) {
-  const path = `${$.plugin.root}/sounds/timer.wav`.split("'").join("''")
-  $.process
-    .run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', `(New-Object Media.SoundPlayer '${path}').PlaySync()`], { timeoutMs: 15000 })
-    .catch(() => {})
-}
-
-async function checkTimers($: any) {
-  const cur = await read($, timers)
-  const running = cur.filter(t => t.paused === undefined)
-  if (running.length === 0) return
-  const now = await $.clock.now()
-  const due = running.filter(t => t.endsAt <= now)
-  if (due.length === 0) {
-    await update($, tick, () => now)
-    return
-  }
-  let rest = cur.filter(t => !due.includes(t))
-  for (const t of due) {
-    playChime($)
-    await speak($, 'alert', t.label.startsWith('pomodoro') ? `${t.label}: acabou.` : `⏰ ${t.label}: acabou.`)
-    if (t.label.startsWith('pomodoro')) rest = [...rest, { label: 'pausa 5 min', endsAt: now + 5 * 60000, ms: 5 * 60000, id: `${now}-pausa` }]
-  }
-  await saveTimers($, rest)
-}
-
 // Tomatinho sendo espremido, em loop: o corpo achata e alarga, as folhas descem e o suco pinga.
 const TOMATO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14">
 <g>
@@ -340,285 +276,6 @@ const TOMATO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14">
 <rect x="4" y="6.6" width="1.4" height="1" fill="#f08a7e"/>
 <circle cx="7" cy="12.6" r=".6" fill="#e0402f"><animate attributeName="cy" values="11.5;13.6;11.5" dur=".9s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;1;0" dur=".9s" repeatCount="indefinite"/></circle>
 </svg>`
-
-// Duração original do timer; os guardados antes desta versão não têm `ms`, então lê os minutos do rótulo.
-const durationOf = (t: Timer) => t.ms ?? (Number(/(\d+)\s*min/.exec(t.label)?.[1] ?? 0) * 60000)
-
-async function cancelTimer($: any, id: string) {
-  const cur = await read($, timers)
-  const gone = cur.find(t => idOf(t) === id)
-  await saveTimers($, cur.filter(t => idOf(t) !== id))
-  if (gone) await speak($, 'idle', `${gone.label} cancelado.`)
-}
-
-async function restartTimer($: any, id: string) {
-  const cur = await read($, timers)
-  const t = cur.find(x => idOf(x) === id)
-  const ms = t ? durationOf(t) : 0
-  if (!t || ms <= 0) return
-  const now = await $.clock.now()
-  await saveTimers($, cur.map(x => (idOf(x) === id ? { ...x, id, endsAt: now + ms, ms, paused: undefined } : x)))
-  await speak($, 'ok', `${t.label} reiniciado.`)
-}
-
-// Pausa guarda o tempo que falta; retomar recalcula o término a partir de agora.
-async function pauseTimer($: any, id: string) {
-  const cur = await read($, timers)
-  const t = cur.find(x => idOf(x) === id)
-  if (!t) return
-  const now = await $.clock.now()
-  const resume = t.paused !== undefined
-  await saveTimers(
-    $,
-    cur.map(x =>
-      idOf(x) !== id
-        ? x
-        : resume
-          ? { ...x, id, endsAt: now + (x.paused ?? 0), paused: undefined }
-          : { ...x, id, paused: Math.max(0, x.endsAt - now) },
-    ),
-  )
-  await speak($, 'idle', `${t.label} ${resume ? 'retomado' : 'pausado'}.`)
-}
-
-async function loadDeadlines($: any) {
-  const raw = await $.store.get('deadlines')
-  const list: Deadline[] = Array.isArray(raw)
-    ? raw.filter((x: any) => x && typeof x.id === 'string' && typeof x.date === 'string' && typeof x.title === 'string')
-    : []
-  await update($, deadlines, () => list)
-}
-
-async function saveDeadlines($: any, list: Deadline[]) {
-  await $.store.set('deadlines', list)
-  await update($, deadlines, () => list)
-}
-
-async function addDeadline($: any, text: string) {
-  const now = await $.clock.now()
-  const parsed = parseDeadline(text, now)
-  if (!parsed) return speak($, 'idle', 'Não entendi a data. Use 05/11 título ou 2026-11-05 título.')
-  const cur = await read($, deadlines)
-  if (cur.some(d => d.date === parsed.date && d.title.trim().toLowerCase() === parsed.title.trim().toLowerCase())) {
-    await update($, ddText, () => '')
-    return speak($, 'idle', 'Esse prazo já está na Agenda.')
-  }
-  await saveDeadlines($, [...cur, { id: `${now}-${Math.floor(Math.random() * 1e6)}`, ...parsed }])
-  await update($, ddText, () => '')
-  await speak($, 'ok', `Prazo salvo: ${parsed.title} (${dayLabel(daysUntil(parsed.date, now))}).`)
-}
-
-async function removeDeadline($: any, id: string) {
-  const cur = await read($, deadlines)
-  await saveDeadlines($, cur.filter(d => d.id !== id))
-}
-
-async function loadReminders($: any) {
-  const raw = await $.store.get('reminders')
-  const list: Reminder[] = Array.isArray(raw)
-    ? raw.filter((r: any) => r && typeof r.id === 'string' && typeof r.title === 'string' && Array.isArray(r.days))
-    : []
-  await update($, reminders, () => list)
-}
-
-async function saveReminders($: any, list: Reminder[]) {
-  await $.store.set('reminders', list)
-  await update($, reminders, () => list)
-}
-
-// Dispara o lembrete uma vez por dia, a partir da hora marcada. Se o app abrir depois da hora, ainda dispara no mesmo dia.
-async function checkReminders($: any) {
-  const cur = await read($, reminders)
-  if (cur.length === 0) return
-  const now = await $.clock.now()
-  const d = new Date(now)
-  const today = dayKey(d)
-  const minutes = d.getHours() * 60 + d.getMinutes()
-  const due = cur.filter(r => r.days.includes(d.getDay()) && minutes >= r.hh * 60 + r.mm && r.last !== today)
-  if (due.length === 0) return
-  for (const r of due) {
-    const late = minutes - (r.hh * 60 + r.mm) > 5
-    playChime($)
-    await speak($, 'alert', `🔁 ${r.title}${late ? ` (era ${pad2(r.hh)}:${pad2(r.mm)})` : ''}`)
-  }
-  await saveReminders($, cur.map(r => (due.includes(r) ? { ...r, last: today } : r)))
-}
-
-// Uma entrada só: o texto vira lembrete (tem hora) ou prazo (tem data).
-async function addEntry($: any, text: string) {
-  const r = parseReminder(text)
-  if (r) {
-    const now = await $.clock.now()
-    const cur = await read($, reminders)
-    await saveReminders($, [...cur, { id: `${now}-${Math.floor(Math.random() * 1e6)}`, ...r }])
-    await update($, ddText, () => '')
-    await speak($, 'ok', `Lembrete salvo: ${pad2(r.hh)}:${pad2(r.mm)} ${daysLabel(r.days)} · ${r.title}.`)
-    return
-  }
-  await addDeadline($, text)
-}
-
-async function removeReminder($: any, id: string) {
-  const cur = await read($, reminders)
-  await saveReminders($, cur.filter(r => r.id !== id))
-}
-
-// Lê, só leitura, o que o cofre tem hoje: o texto do _hot (ou null) e quantos itens abertos a fila tem (ou null).
-async function readCofreFiles($: any): Promise<{ root: string; hot: string | null; pending: number | null } | null> {
-  const root = await read($, cofre)
-  if (!root) return null
-  let hot: string | null = null
-  let pending: number | null = null
-  try {
-    const hf = `${root}/${HOT_FILE}`
-    if (await $.fs.exists(hf)) hot = String(await $.fs.read(hf))
-  } catch {
-    hot = null
-  }
-  try {
-    const pf = `${root}/${PENDING_FILE}`
-    if (await $.fs.exists(pf)) pending = countPending(String(await $.fs.read(pf)))
-  } catch {
-    pending = null
-  }
-  return { root, hot, pending }
-}
-
-async function loadCofreDeadlines($: any) {
-  const c = await readCofreFiles($)
-  if (!c || c.hot === null) return update($, cofreDeadlines, () => [])
-  try {
-    const today = dayKey(new Date(await $.clock.now()))
-    const list = parseHotDeadlines(c.hot, today)
-    await update($, cofreDeadlines, () => list.map((d, i) => ({ id: `cofre:${d.date}:${i}`, date: d.date, title: d.title })))
-  } catch {
-    await update($, cofreDeadlines, () => [])
-  }
-}
-
-// Memória do Claude (Dream), só leitura: o índice MEMORY.md do projeto aberto, ou o de uma pasta acima. null sem ele.
-async function loadDream($: any): Promise<DreamView | null> {
-  try {
-    const cwd = String(await $.session.cwd())
-    const cfg = await $.env.get('CLAUDE_CONFIG_DIR')
-    const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
-    const configDir = cfg ? trimEnd(cfg) : home ? `${trimEnd(home)}/.claude` : null
-    if (!cwd || !configDir) return null
-    const found = await findDream(dreamCandidates(configDir, cwd), async (p: string) => ((await $.fs.exists(p)) ? String(await $.fs.read(p)) : null))
-    return found ? { path: found.path, count: found.items.length, titles: found.items.slice(0, 3).map(i => i.title) } : null
-  } catch {
-    return null
-  }
-}
-
-// Vista da aba Cofre: próximo passo, urgentes, fios e avisos de saúde, lidos do _hot e da fila, mais a memória do Claude.
-async function loadCofreView($: any) {
-  const c = await readCofreFiles($)
-  if (!c) return update($, cofreView, () => null)
-  const dream = await loadDream($)
-  if (c.hot === null) return update($, cofreView, () => ({ hasHot: false, next: null, urgent: [], fios: [], notes: [], dream }))
-  try {
-    const today = dayKey(new Date(await $.clock.now()))
-    const hot = parseHot(c.hot)
-    const lists = parseHotLists(c.hot)
-    await update($, cofreView, () => ({ hasHot: true, next: hot.next, urgent: lists.urgent, fios: lists.fios, notes: healthNotes(hot, today, c.pending), dream }))
-  } catch {
-    await update($, cofreView, () => ({ hasHot: false, next: null, urgent: [], fios: [], notes: [], dream }))
-  }
-}
-
-// Captura rápida: cria UM arquivo novo em <cofre>/Raw/Notas. É a única escrita do Claudin no cofre: nunca edita
-// nem apaga, e não mexe no _pending nem no selo (o ciclo diário enfileira e sela).
-let capturing = false
-async function captureNote($: any, raw: string) {
-  const root = await read($, cofre)
-  const text = raw.trim()
-  if (!root || !text || capturing) return
-  capturing = true // dois envios seguidos não podem escolher o mesmo nome
-  try {
-    const today = dayKey(new Date(await $.clock.now()))
-    const dir = `${root}/${NOTES_DIR}`
-    const name = await freeNoteName(noteFileStem(text, today), (n: string) => $.fs.exists(`${dir}/${n}`))
-    if (!name || !isSafeNoteName(name)) {
-      await speak($, 'err', 'Não achei um nome seguro para a nota.')
-      return
-    }
-    await update($, noteText, () => '')
-    await $.fs.write(`${dir}/${name}`, `${text.slice(0, NOTE_MAX)}\n`)
-    await speak($, 'ok', `Nota guardada no cofre: ${short(name, 30)}.`)
-  } catch {
-    await speak($, 'err', 'Não consegui guardar a nota no cofre.')
-  } finally {
-    capturing = false
-  }
-}
-
-// Frase do cofre na saudação: próximo passo e urgentes do _hot, mais avisos de saúde. Sem o que dizer: nada, em silêncio.
-async function cofreHotLine($: any, today: string): Promise<string> {
-  try {
-    const c = await readCofreFiles($)
-    if (!c || c.hot === null) return ''
-    const hot = parseHot(c.hot)
-    return hotLine(hot, healthNotes(hot, today, c.pending)) ?? ''
-  } catch {
-    return ''
-  }
-}
-
-// Saudação do dia: prazos atrasados, de hoje e de amanhã, lembretes de hoje e timers pausados. Uma vez por dia.
-async function greetToday($: any, force: boolean) {
-  const now = await $.clock.now()
-  const d = new Date(now)
-  const today = dayKey(d)
-  if (!force && (await $.store.get('lastGreeting')) === today) return
-  const local = await read($, deadlines)
-  const dl = mergeDeadlines(local, await read($, cofreDeadlines))
-  const rm = await read($, reminders)
-  const tm = await read($, timers)
-  const over = dl.filter(x => daysUntil(x.date, now) < 0)
-  const hoje = dl.filter(x => daysUntil(x.date, now) === 0)
-  const amanha = dl.filter(x => daysUntil(x.date, now) === 1)
-  const rToday = rm.filter(r => r.days.includes(d.getDay()))
-  const paused = tm.filter(t => t.paused !== undefined)
-  const names = (l: Deadline[]) => l.slice(0, 2).map(x => short(x.title, 18)).join(', ')
-  const parts = [
-    over.length ? `${over.length} atrasado${over.length > 1 ? 's' : ''} (${names(over)})` : '',
-    hoje.length ? `hoje: ${names(hoje)}` : '',
-    amanha.length ? `amanhã: ${names(amanha)}` : '',
-    rToday.length ? `${rToday.length} lembrete${rToday.length > 1 ? 's' : ''} hoje` : '',
-    paused.length ? `${paused.length} timer pausado` : '',
-    await cofreHotLine($, today),
-  ].filter(Boolean)
-  if (parts.length === 0) {
-    await $.store.set('lastGreeting', today)
-    if (force) await speak($, 'idle', 'Nada pendente na agenda.')
-    return
-  }
-  const hour = d.getHours()
-  const hi = hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite'
-  // O alerta vem só dos prazos digitados no Claudin; um prazo do cofre (espelho) não fura meditar nem cigarro.
-  const urgent = local.some(x => daysUntil(x.date, now) <= 0)
-  const spoken = await speak($, urgent ? 'alert' : 'idle', `${hi}. ${parts.join(' · ')}.`)
-  // Saudação engolida por um modo calmo não conta como dada: volta na próxima sessão.
-  if (spoken) await $.store.set('lastGreeting', today)
-}
-
-// Cofre: caminho em <config>/claudin/cofre.json (arquivo pessoal, nunca do plugin). Sem ele, ou com a pasta
-// inexistente, o recurso fica desligado em silêncio.
-async function loadCofre($: any) {
-  const user = await userDir($)
-  let home: string | undefined
-  try {
-    home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? undefined
-  } catch {
-    home = undefined
-  }
-  const file = user ? `${user}/${COFRE_FILE}` : null
-  const path = file
-    ? await resolveCofre(async () => ((await $.fs.exists(file)) ? await $.fs.read(file) : null), (p: string) => $.fs.exists(p), home)
-    : null
-  await update($, cofre, () => path)
-}
 
 // Lê a ocupação da janela de contexto. Sem leitura (falha, ainda sem resposta) devolve null, sem lançar.
 async function loadContext($: any): Promise<number | null> {
@@ -772,7 +429,7 @@ async function openSpot($: any, id: string) {
     return
   }
   if (spot.id === 'frota' && (await read($, fleet)).length === 0) return speak($, 'idle', 'Nenhum agente por aqui. Os monitores acendem quando a frota trabalha.')
-  if (spot.id === 'cofre' && !(await read($, cofre))) return speak($, 'idle', 'O cofre não está ligado: falta o cofre.json em <config>/claudin.')
+  if (spot.id === 'cofre' && !(await readCofre($))) return speak($, 'idle', 'O cofre não está ligado: falta o cofre.json em <config>/claudin.')
   if ((await read($, boxPage)) !== 0) await update($, boxPage, () => 0)
   if ((await read($, colaOpen)) !== false) await update($, colaOpen, () => false)
   if ((await read($, boxCat)) !== spot.tab) await update($, boxCat, () => spot.tab)
@@ -1025,13 +682,13 @@ async function draw($: any, e: any, next: any) {
   const allCmds = await read($, cmds)
   const q = await read($, query)
   const favList = await read($, favs)
-  const activeTimers = await read($, timers)
-  const dls = mergeDeadlines(await read($, deadlines), await read($, cofreDeadlines))
-  const rems = await read($, reminders)
-  const ddq = await read($, ddText)
+  const activeTimers = await readTimers($)
+  const dls = mergeDeadlines(await readDeadlines($), await readCofreDeadlines($))
+  const rems = await readReminders($)
+  const ddq = await readDdText($)
   const nowDl = dls.length > 0 ? await $.clock.now() : 0
-  const cofreRoot = await read($, cofre)
-  const cv = await read($, cofreView)
+  const cofreRoot = await readCofre($)
+  const cv = await readCofreView($)
   const colaPath = await read($, cola)
   const colaV = await read($, colaView)
   const colaQ = await read($, colaQuery)
@@ -1047,13 +704,13 @@ async function draw($: any, e: any, next: any) {
   const skinDef = SKINS[skinSel]
   const miniSprites = await read($, miniArt)
   const userFleetMap = await read($, fleetMap)
-  const noteTxt = await read($, noteText)
+  const noteTxt = await readNoteText($)
   const fleetRows = await read($, fleet)
   const nowF = fleetRows.length > 0 ? await $.clock.now() : 0
   const fleetLine = summaryLine(fleetRows, nowF)
   const cats = [...CATS, ...(fleetRows.length > 0 ? [FLEET_CAT] : []), ...(cofreRoot ? [COFRE_CAT] : []), 'ajustes']
   const cat = cats.includes(catRaw) || catRaw === SOBRE_CAT ? catRaw : 'prompts' // aba que sumiu (frota vazia, cofre desligado) não prende a caixa
-  const nowT = activeTimers.length > 0 ? (await read($, tick)) || (await $.clock.now()) : 0
+  const nowT = activeTimers.length > 0 ? (await readTick($)) || (await $.clock.now()) : 0
   const extras = await read($, extraShortcuts)
   const cmd = await read($, lastCmd)
   const file = await read($, lastFile)
@@ -1371,7 +1028,7 @@ async function draw($: any, e: any, next: any) {
           placeholder="capturar nota…"
           value={noteTxt}
           onSubmit={(v: string) => captureNote($, typeof v === 'string' && v ? v : noteTxt)}
-          onInput={(v: string) => update($, noteText, () => v)}
+          onInput={(v: string) => updateNoteText($, () => v)}
         />
       ) : null}
       {cat === 'prazos' && Input ? (
@@ -1380,7 +1037,7 @@ async function draw($: any, e: any, next: any) {
           placeholder="05/11 prazo · 09:00 lembrete"
           value={ddq}
           onSubmit={(v: string) => addEntry($, typeof v === 'string' && v ? v : ddq)}
-          onInput={(v: string) => update($, ddText, () => v)}
+          onInput={(v: string) => updateDdText($, () => v)}
         />
       ) : null}
       {placeholder ? <Text dimColor>{placeholder}</Text> : null}
