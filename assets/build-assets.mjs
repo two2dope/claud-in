@@ -1,5 +1,5 @@
 // Gera as ilustrações animadas do README: poses, modos, balões e caixa de ferramentas.
-// O desenho do Claudin é um port de `sprite()` em hooks/register.tsx (grade 16x12). Se o sprite mudar lá, mude aqui.
+// O desenho do Claudin é um port de `sprite()` em hooks/desenho.ts (grade 16x12). Se o sprite mudar lá, mude aqui.
 // Uso: node assets/build-assets.mjs
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -19,7 +19,7 @@ const rect = (x, y, w, h, f, extra = '') => `<rect x="${x}" y="${y}" width="${w}
 const text = (x, y, s, size, fill, extra = '') =>
   `<text x="${x}" y="${y}" font-family="${MONO}" font-size="${size}" fill="${fill}" ${extra}>${s}</text>`
 
-// Port de sprite(mood, kind, look='center') de hooks/register.tsx.
+// Port de sprite(mood, kind, look='center') de hooks/desenho.ts.
 function sprite(mood, kind = 'normal', look = 'center') {
   const busy = mood === 'code' || mood === 'run' || mood === 'read' || mood === 'search'
   const body = px(3, 3, 10, 5) + px(2, 4, 12, 3)

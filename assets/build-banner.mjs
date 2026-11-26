@@ -1,6 +1,6 @@
 // Gera assets/banner.svg: "Caranguejos com cérebro". Wordmark em pixel-art, o Claudin andando de lado com um cérebro
 // nas antenas e uma parabólica enfiada na lama transmitindo sinal psicodélico (imagem-símbolo do manifesto Mangue).
-// O desenho do Claudin é o mesmo de hooks/register.tsx, via assets/build-assets.mjs.
+// O desenho do Claudin é o mesmo de hooks/desenho.ts, via assets/build-assets.mjs.
 // Uso: node assets/build-banner.mjs
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

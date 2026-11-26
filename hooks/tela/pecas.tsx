@@ -18,6 +18,7 @@ export const ROW_HOVER = '#303030'
 
 export const MINI_ROLE: Record<string, string> = { siri: 'explorar', garca: 'planejar', guaiamum: 'executar', aratu: 'revisar', caranguejinho: 'outros' }
 
+// Tomatinho sendo espremido, em loop: o corpo achata e alarga, as folhas descem e o suco pinga.
 const TOMATO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14">
 <g>
 <animateTransform attributeName="transform" type="translate" values="0 0;0 .9;0 0" dur=".9s" repeatCount="indefinite"/>
@@ -32,11 +33,10 @@ const TOMATO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14">
 <circle cx="7" cy="12.6" r=".6" fill="#e0402f"><animate attributeName="cy" values="11.5;13.6;11.5" dur=".9s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;1;0" dur=".9s" repeatCount="indefinite"/></circle>
 </svg>`
 
-// Tomatinho sendo espremido, ou o emoji onde não há SVG.
+// O tomatinho, ou o emoji onde não há SVG.
 export function tomato(ui: any) {
   const { Svg, Text } = ui
-  const tomato_ = Svg ? <Svg source={TOMATO} alt="tomate sendo espremido" width={20} height={20} isInteractive /> : <Text>🍅</Text>
-  return tomato_
+  return Svg ? <Svg source={TOMATO} alt="tomate sendo espremido" width={20} height={20} isInteractive /> : <Text>🍅</Text>
 }
 
 export function timerRow($: any, ui: any, t: Timer, key: string, nowT: number) {
@@ -56,6 +56,9 @@ export function timerRow($: any, ui: any, t: Timer, key: string, nowT: number) {
   )
 }
 
+// Ícone em vetor com um botão em branco por cima: U+2800 não some como espaço, e a caixa absoluta de largura 100%
+// cobre o ícone e o nome, então a ficha inteira é o botão. `before` vem antes do ícone (o ▾ da antena), `name`
+// depois (o nome da aba aberta).
 export function iconButton(ui: any, key: string, id: string, alt: string, onPress: () => void, before = '', name = '') {
   const { Box, Text, Button, Svg } = ui
   return (
