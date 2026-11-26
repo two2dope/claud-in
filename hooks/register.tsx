@@ -1,20 +1,21 @@
-import { atom, read, update } from 'claude-code'
-import type { Register } from 'claude-code'
+import { atom, read, update, type Register } from 'claude-code'
 
 import type { Action, CofreView, ColaView, DreamView, FleetRow, Mode, ModeKind, Mood, Say, TurnStats, Walk } from '../types'
 import { tabLabel } from './abas'
-import { COLA_FILE, flattenCola, parseCatalogo, withClaudin } from './cola'
+import { composeQg, pct, pomodoroOf, SPOTS, stationCol, STATIONS, withOutline, type Panel } from './cenario'
 import { QG_ART } from './cenario-arte'
-import { SPOTS, STATIONS, composeQg, pct, pomodoroOf, stationCol, withOutline, type Panel } from './cenario'
+import { COFRE_FILE, countPending, freeNoteName, healthNotes, HOT_FILE, hotLine, isSafeNoteName, mergeDeadlines, noteFileStem, NOTES_DIR, parseHot, parseHotDeadlines, parseHotLists, PENDING_FILE, resolveCofre } from './cofre'
+import { COLA_FILE, flattenCola, parseCatalogo, withClaudin } from './cola'
+import { cacheHit, CONTEXT_PRESETS, contextLevel, contextLine, contextWarn, DEFAULT_PRESET, HANDOFF, presetById, readPercent, topCategories } from './contexto'
+import { dayKey, dayLabel, daysLabel, daysUntil, fmtLeft, pad2, parseDeadline, parseReminder, type Deadline, type Reminder } from './datas'
+import { CORAL, lookFor, SKINS, sprite } from './desenho'
 import { dreamCandidates, findDream } from './dream'
-import { DEFAULT_PROFILE, nextProfile, profileAction, profileById } from './perfil'
-import { CONTEXT_PRESETS, DEFAULT_PRESET, HANDOFF, cacheHit, topCategories, contextLevel, contextLine, contextWarn, presetById, readPercent } from './contexto'
-import { CORAL, SKINS, lookFor, sprite } from './desenho'
-import { MINI_KINDS, parseFleetMap, pickMinis } from './minis'
+import { clip, failSay, finish, FLEET_MAX_ROWS, liveCount, orderRows, reconcile, revive, rowLine, shouldSaySpawn, spawnSay, summaryLine, upsert } from './frota'
 import { VECTOR_ICON, VECTOR_SIDE } from './icones-vetor'
+import { MINI_KINDS, parseFleetMap, pickMinis } from './minis'
 import { miniSvg } from './minis-arte'
-import { COFRE_FILE, HOT_FILE, NOTES_DIR, isSafeNoteName, PENDING_FILE, countPending, freeNoteName, noteFileStem, healthNotes, hotLine, mergeDeadlines, parseHot, parseHotDeadlines, parseHotLists, resolveCofre } from './cofre'
-import { FLEET_MAX_ROWS, clip, failSay, finish, liveCount, orderRows, reconcile, revive, rowLine, shouldSaySpawn, spawnSay, summaryLine, upsert } from './frota'
+import { DEFAULT_PROFILE, nextProfile, profileAction, profileById } from './perfil'
+import { base, baseName, short } from './texto'
 
 const say = atom({ plugin: 'claudin', key: 'say' } as const, {
   mood: 'idle',
@@ -43,9 +44,7 @@ const boxPage = atom({ plugin: 'claudin', key: 'boxPage' } as const, 0)
 const cmds = atom({ plugin: 'claudin', key: 'cmds' } as const, [] as Cmd[])
 const query = atom({ plugin: 'claudin', key: 'query' } as const, '')
 const favs = atom({ plugin: 'claudin', key: 'favs' } as const, [] as string[])
-type Reminder = { id: string; hh: number; mm: number; days: number[]; title: string; last?: string }
 const reminders = atom({ plugin: 'claudin', key: 'reminders' } as const, [] as Reminder[])
-type Deadline = { id: string; date: string; title: string }
 const deadlines = atom({ plugin: 'claudin', key: 'deadlines' } as const, [] as Deadline[])
 const ddText = atom({ plugin: 'claudin', key: 'ddText' } as const, '')
 type Timer = { label: string; endsAt: number; ms?: number; id?: string; paused?: number }
@@ -160,8 +159,6 @@ const cofreDeadlines = atom({ plugin: 'claudin', key: 'cofreDeadlines' } as cons
 const RISKY = /\brm\s+(-[a-z]*r|-[a-z]*f)|git\s+push\b.*(--force|\s-f\b)|git\s+reset\s+--hard|git\s+clean\s+-[a-z]*f|drop\s+(table|database)|remove-item\b.*-recurse|\bdel\s+\/[sq]|\bformat\s+[a-z]:|mkfs|:\(\)\s*\{/i
 const SLOW_MS = 30000
 
-const baseName = (n: string) => n.split(':').pop() ?? n
-
 // Skills criadas pelo usuário aparecem tanto como /nome quanto como /pacote:nome. Agrupa pelo nome-base e pela
 // descrição e mantém a forma mais curta; um /pacote:nome com descrição diferente é outro comando e fica.
 const dedupe = (list: Cmd[]): Cmd[] => {
@@ -176,10 +173,6 @@ const dedupe = (list: Cmd[]): Cmd[] => {
 
 const chunk = <T,>(list: T[], n: number): T[][] =>
   Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n))
-
-const short = (s: unknown, n = 38) =>
-  typeof s === 'string' ? (s.length > n ? s.slice(0, n - 1) + '…' : s) : ''
-const base = (p: unknown) => short(typeof p === 'string' ? p.split(/[\\/]/).pop() : '')
 
 const MOODS = ['idle', 'think', 'read', 'code', 'run', 'search', 'ok', 'err', 'alert']
 const MAX_X = 36
@@ -448,46 +441,6 @@ async function pauseTimer($: any, id: string) {
   await speak($, 'idle', `${t.label} ${resume ? 'retomado' : 'pausado'}.`)
 }
 
-// Prazos e datas importantes: guardados em $.store, com contagem regressiva em dias.
-const pad2 = (n: number) => String(n).padStart(2, '0')
-const dayStart = (ms: number) => {
-  const d = new Date(ms)
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
-}
-const daysUntil = (date: string, nowMs: number) => {
-  const [y, m, d] = date.split('-').map(Number)
-  return Math.round((new Date(y!, m! - 1, d!).getTime() - dayStart(nowMs)) / 86400000)
-}
-const dayLabel = (n: number) => (n === 0 ? 'hoje' : n === 1 ? 'amanhã' : n < 0 ? `atrasado ${-n}d` : `D-${n}`)
-
-// Aceita "2026-11-05 título", "05/11/2026 título", "05/11 título" (próxima ocorrência), "hoje" e "amanhã".
-function parseDeadline(text: string, nowMs: number): { date: string; title: string } | null {
-  const t = text.trim()
-  const today = new Date(dayStart(nowMs))
-  const fmt = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
-  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})\s+(.+)$/.exec(t)
-  if (m) return valid(+m[1]!, +m[2]!, +m[3]!, m[4]!)
-  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(.+)$/.exec(t)
-  if (m) return valid(+m[3]!, +m[2]!, +m[1]!, m[4]!)
-  m = /^(\d{1,2})\/(\d{1,2})\s+(.+)$/.exec(t)
-  if (m) {
-    const first = valid(today.getFullYear(), +m[2]!, +m[1]!, m[3]!)
-    if (first && daysUntil(first.date, nowMs) >= 0) return first
-    return valid(today.getFullYear() + 1, +m[2]!, +m[1]!, m[3]!)
-  }
-  m = /^(hoje|amanhã|amanha)\s+(.+)$/i.exec(t)
-  if (m) {
-    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + (m[1]!.toLowerCase() === 'hoje' ? 0 : 1))
-    return { date: fmt(d), title: m[2]! }
-  }
-  return null
-  function valid(y: number, mo: number, d: number, title: string) {
-    const dt = new Date(y, mo - 1, d)
-    if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null
-    return { date: fmt(dt), title }
-  }
-}
-
 async function loadDeadlines($: any) {
   const raw = await $.store.get('deadlines')
   const list: Deadline[] = Array.isArray(raw)
@@ -519,24 +472,6 @@ async function removeDeadline($: any, id: string) {
   const cur = await read($, deadlines)
   await saveDeadlines($, cur.filter(d => d.id !== id))
 }
-
-// Lembretes recorrentes: "09:00 título" (todo dia), "seg-sex 18:00 título" ou um dia ("qua 9h título").
-const DAY_NAMES = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab']
-const dayKey = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
-
-function parseReminder(text: string): Omit<Reminder, 'id'> | null {
-  const m = /^(?:(seg-sex|dom|seg|ter|qua|qui|sex|sab|sáb)\s+)?(\d{1,2})(?::(\d{2})|h(\d{2})?)\s+(.+)$/i.exec(text.trim())
-  if (!m) return null
-  const hh = +m[2]!
-  const mm = +(m[3] ?? m[4] ?? 0)
-  if (hh > 23 || mm > 59) return null
-  const tag = (m[1] ?? '').toLowerCase().replace('sáb', 'sab')
-  const days = tag === 'seg-sex' ? [1, 2, 3, 4, 5] : tag ? [DAY_NAMES.indexOf(tag)] : [0, 1, 2, 3, 4, 5, 6]
-  return { hh, mm, days, title: m[5]! }
-}
-
-const daysLabel = (days: number[]) =>
-  days.length === 7 ? 'todo dia' : days.join() === '1,2,3,4,5' ? 'seg-sex' : days.map(d => DAY_NAMES[d]).join(',')
 
 async function loadReminders($: any) {
   const raw = await $.store.get('reminders')
@@ -726,11 +661,6 @@ async function greetToday($: any, force: boolean) {
   const spoken = await speak($, urgent ? 'alert' : 'idle', `${hi}. ${parts.join(' · ')}.`)
   // Saudação engolida por um modo calmo não conta como dada: volta na próxima sessão.
   if (spoken) await $.store.set('lastGreeting', today)
-}
-
-const fmtLeft = (ms: number) => {
-  const total = Math.max(0, Math.ceil(ms / 1000))
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
 }
 
 // Lê sprites/<pose>.svg|png da pasta do mod; PNG vira <image> dentro de um SVG.
@@ -1991,7 +1921,6 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, draw)
-
 
   on('ui.render', { component: 'Pane', requestId: 'claudin' }, draw)
 
