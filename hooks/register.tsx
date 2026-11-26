@@ -1,6 +1,6 @@
 import { atom, read, update, type Register } from 'claude-code'
 
-import type { Action, CofreView, ColaView, DreamView, FleetRow, Mode, ModeKind, Mood, Say, TurnStats, Walk } from '../types'
+import type { Action, CofreView, ColaView, DreamView, FleetRow, ModeKind, Mood, Say, TurnStats, Walk } from '../types'
 import { tabLabel } from './abas'
 import { composeQg, pct, pomodoroOf, SPOTS, stationCol, STATIONS, withOutline, type Panel } from './cenario'
 import { QG_ART } from './cenario-arte'
@@ -15,22 +15,13 @@ import { VECTOR_ICON, VECTOR_SIDE } from './icones-vetor'
 import { MINI_KINDS, parseFleetMap, pickMinis } from './minis'
 import { miniSvg } from './minis-arte'
 import { DEFAULT_PROFILE, nextProfile, profileAction, profileById } from './perfil'
+import { readAction, readLog, readMode, readSay, setMode, speak, updateAction, updateMode, updateSay } from './sessao/fala'
+import { paneIsUp, placeClaudin, readIsHidden, readIsLogOpen, readIsQuiet, readIsSide, updateIsHidden, updateIsLogOpen, updateIsQuiet, updateIsSide } from './sessao/lugar'
+import { dataRoots, prefGet, prefSet, trimEnd, userDir } from './sessao/usuario'
 import { base, baseName, short } from './texto'
 
-const say = atom({ plugin: 'claudin', key: 'say' } as const, {
-  mood: 'idle',
-  text: 'Online. Monitorando.',
-  seq: 0,
-} as Say)
 const sprites = atom({ plugin: 'claudin', key: 'sprites' } as const, {} as Record<string, string>)
-const isQuiet = atom({ plugin: 'claudin', key: 'isQuiet' } as const, true)
-const log = atom({ plugin: 'claudin', key: 'log' } as const, [] as string[])
 const walk = atom({ plugin: 'claudin', key: 'walk' } as const, { x: 0, dir: 1 } as Walk)
-const isLogOpen = atom({ plugin: 'claudin', key: 'isLogOpen' } as const, false)
-const isSide = atom({ plugin: 'claudin', key: 'isSide' } as const, false)
-const isHidden = atom({ plugin: 'claudin', key: 'isHidden' } as const, false)
-const mode = atom({ plugin: 'claudin', key: 'mode' } as const, { kind: 'normal', until: 0 } as Mode)
-const action = atom({ plugin: 'claudin', key: 'action' } as const, null as Action | null)
 type Cmd = { name: string; description: string }
 const BORDER: Record<string, string> = { err: 'error', alert: 'warning', ok: 'success' }
 const sizeIdx = atom({ plugin: 'claudin', key: 'sizeIdx' } as const, 0)
@@ -186,57 +177,6 @@ const PETS = ['Anotado. Continuo de olho.', 'Pode seguir, eu cuido do resto.', '
 
 const MODES: ModeKind[] = ['normal', 'cafe', 'cigarro', 'meditar', 'thuglife']
 const MODE_LABEL: Record<ModeKind, string> = { normal: 'normal', cafe: 'café', cigarro: 'cigarro', meditar: 'meditar', thuglife: 'thug life' }
-const MODE_LINE: Record<ModeKind, string> = {
-  normal: 'Modo normal.',
-  cafe: 'Café na mão. Pode mandar.',
-  cigarro: 'Pausa de 10 min. Só aviso de erro ou risco.',
-  meditar: 'Meditando. Só aviso de erro ou risco.',
-  thuglife: 'Thug life. Sem pressa, sem drama.',
-}
-const BREAK_MS = 10 * 60 * 1000
-
-// Em meditar e cigarro o Claudin só fala de erro ou risco; o resto vai só para o histórico.
-// Devolve true quando a fala saiu; nos modos calmos só erro e alerta falam, o resto fica só no histórico.
-async function speak($: any, mood: Mood, text: string, act: Action | null = null): Promise<boolean> {
-  await update($, log, (l: string[]) => [...l, text].slice(-6))
-  const m = await read($, mode)
-  if ((m.kind === 'meditar' || m.kind === 'cigarro') && mood !== 'err' && mood !== 'alert') return false
-  await update($, action, () => act)
-  await update($, say, (s: Say) => ({ mood, text, seq: s.seq + 1 }))
-  return true
-}
-
-async function setMode($: any, kind: ModeKind) {
-  const now = await $.clock.now()
-  await update($, mode, () => ({ kind, until: kind === 'cigarro' ? now + BREAK_MS : 0 }))
-  await update($, say, (s: Say): Say => ({ mood: 'idle', text: MODE_LINE[kind], seq: s.seq + 1 }))
-}
-
-// O Claudin só some de verdade com o mod descarregado. Em qualquer outro caso há caminho de volta:
-// a faixa reaparece sozinha se o painel lateral não está de pé, e /claudin reposiciona os dois.
-async function paneIsUp($: any) {
-  try {
-    return (await $.ui.panes()).some((p: any) => p.id === 'claudin' && p.isPlaced)
-  } catch {
-    return false
-  }
-}
-
-// Põe o Claudin na faixa (side=false) ou no painel lateral (side=true). Se o painel não
-// puder ser desenhado, cai para a faixa, para ele nunca ficar invisível.
-async function placeClaudin($: any, side: boolean): Promise<'faixa' | 'lateral'> {
-  await update($, isHidden, () => false)
-  if (side) {
-    const opened = await $.ui.open({ id: 'claudin', title: 'Claudin' })
-    if (opened?.isPlaced) {
-      await update($, isSide, () => true)
-      return 'lateral'
-    }
-  }
-  await update($, isSide, () => false)
-  await $.ui.close({ id: 'claudin' })
-  return 'faixa'
-}
 
 // Frota de subagentes. As linhas vêm dos eventos (rápidos) e são conferidas com $.agent.list() a cada tique.
 // Uma falha é dita uma única vez por agente (`told`); um agente interrompido pela pessoa não é falha a dizer.
@@ -274,13 +214,13 @@ async function syncFleet($: any) {
 // o Claudin só descansa quando a frota esvazia.
 function settle($: any, seq: number, ms: number) {
   return $.clock.after(ms, async () => {
-    const s = await read($, say)
+    const s = await readSay($)
     if (s.seq !== seq) return
     if (liveCount(await read($, fleet)) > 0) {
       settle($, seq, ms)
       return
     }
-    await update($, say, (x: Say): Say => ({ ...x, mood: 'idle', text: 'Aguardando.', seq: x.seq + 1 }))
+    await updateSay($, (x: Say): Say => ({ ...x, mood: 'idle', text: 'Aguardando.', seq: x.seq + 1 }))
   })
 }
 
@@ -289,14 +229,14 @@ async function stroll($: any) {
   await checkTimers($)
   await checkReminders($)
   await syncFleet($)
-  const m = await read($, mode)
+  const m = await readMode($)
   if (m.kind === 'cigarro' && (await $.clock.now()) >= m.until) {
-    await update($, mode, () => ({ kind: 'normal', until: 0 }))
-    await update($, say, (s: Say): Say => ({ mood: 'ok', text: 'De volta.', seq: s.seq + 1 }))
+    await updateMode($, () => ({ kind: 'normal', until: 0 }))
+    await updateSay($, (s: Say): Say => ({ mood: 'ok', text: 'De volta.', seq: s.seq + 1 }))
     return
   }
   if (m.kind === 'meditar' || m.kind === 'cigarro') return
-  const s = await read($, say)
+  const s = await readSay($)
   // No QG o Claudin anda até um objetivo: o canto do que está fazendo ou o objeto clicado. Chegando, fica um pouco.
   if (await read($, cenario)) {
     const at = SCENE_AT[s.mood as Mood]
@@ -663,25 +603,6 @@ async function greetToday($: any, force: boolean) {
   if (spoken) await $.store.set('lastGreeting', today)
 }
 
-// Lê sprites/<pose>.svg|png da pasta do mod; PNG vira <image> dentro de um SVG.
-// Onde moram os dados do usuário: fora da pasta do plugin, que uma atualização substitui. É <config>/claudin,
-// com <config> = CLAUDE_CONFIG_DIR ou, sem ele, ~/.claude. Arquivo ali vence o que o plugin traz.
-const trimEnd = (p: string) => p.split(String.fromCharCode(92)).join('/').replace(/\/+$/, '')
-async function userDir($: any): Promise<string | null> {
-  try {
-    const cfg = await $.env.get('CLAUDE_CONFIG_DIR')
-    if (cfg) return `${trimEnd(cfg)}/claudin`
-    const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
-    return home ? `${trimEnd(home)}/.claude/claudin` : null
-  } catch {
-    return null
-  }
-}
-async function dataRoots($: any): Promise<string[]> {
-  const user = await userDir($)
-  return user ? [user, $.plugin.root] : [$.plugin.root]
-}
-
 // Cofre: caminho em <config>/claudin/cofre.json (arquivo pessoal, nunca do plugin). Sem ele, ou com a pasta
 // inexistente, o recurso fica desligado em silêncio.
 async function loadCofre($: any) {
@@ -995,37 +916,6 @@ async function loadMinis($: any) {
   await update($, fleetMap, () => map)
 }
 
-// Preferência guardada por sessão (`chave@id`) e também como padrão para sessões novas. Assim cada sessão volta com o
-// seu Claudin (a cor que a pessoa escolheu para se situar) e uma sessão nova começa com a última escolha.
-async function sessionKey($: any, key: string): Promise<string | null> {
-  try {
-    const id = await $.session.id()
-    return typeof id === 'string' && id ? `${key}@${id}` : null
-  } catch {
-    return null
-  }
-}
-
-async function prefGet($: any, key: string): Promise<unknown> {
-  try {
-    const sk = await sessionKey($, key)
-    const own = sk ? await $.store.get(sk) : undefined
-    return own !== undefined && own !== null ? own : await $.store.get(key)
-  } catch {
-    return undefined
-  }
-}
-
-async function prefSet($: any, key: string, value: unknown) {
-  try {
-    const sk = await sessionKey($, key)
-    if (sk) await $.store.set(sk, value)
-    await $.store.set(key, value)
-  } catch {
-    // guardar é conforto; falhar não muda o que está na tela
-  }
-}
-
 async function loadSize($: any) {
   const saved = await prefGet($, 'sizeIdx')
   if (typeof saved === 'number' && saved >= 0 && saved < SIZES.length) await update($, sizeIdx, () => saved)
@@ -1116,19 +1006,19 @@ async function toggleFav($: any, name: string) {
 }
 
 async function draw($: any, e: any, next: any) {
-  if (e.props?.hasSurvey || (await read($, isHidden))) return next(e)
-  const s = await read($, say)
+  if (e.props?.hasSurvey || (await readIsHidden($))) return next(e)
+  const s = await readSay($)
   const custom = await read($, sprites)
-  const quiet = await read($, isQuiet)
-  const side = await read($, isSide)
+  const quiet = await readIsQuiet($)
+  const side = await readIsSide($)
   const isPane = e.component === 'Pane'
   if (side && !isPane && (await paneIsUp($))) return next(e)
   const size = SIZES[await read($, sizeIdx)] ?? SIZES[0]!
   const w = await read($, walk)
-  const thoughts = await read($, log)
-  const showLog = await read($, isLogOpen)
-  const m = await read($, mode)
-  const act = await read($, action)
+  const thoughts = await readLog($)
+  const showLog = await readIsLogOpen($)
+  const m = await readMode($)
+  const act = await readAction($)
   const open = await read($, boxOpen)
   const catRaw = await read($, boxCat)
   const page = await read($, boxPage)
@@ -1292,8 +1182,8 @@ async function draw($: any, e: any, next: any) {
               { key: 'size', label: `tamanho: ${size.label}`, onPress: () => cycleSize($) },
               { key: 'skin', label: `skin: ${skinLabel(skinSel)}`, onPress: () => cycleSkin($) },
               { key: 'sep1', label: '', sep: true, onPress: () => {} },
-              { key: 'quiet', label: quiet ? 'ver tools' : 'ocultar tools', onPress: () => update($, isQuiet, (v: boolean) => !v) },
-              { key: 'log', label: showLog ? 'fechar histórico' : 'histórico', onPress: () => update($, isLogOpen, (v: boolean) => !v) },
+              { key: 'quiet', label: quiet ? 'ver tools' : 'ocultar tools', onPress: () => updateIsQuiet($, (v: boolean) => !v) },
+              { key: 'log', label: showLog ? 'fechar histórico' : 'histórico', onPress: () => updateIsLogOpen($, (v: boolean) => !v) },
               { key: 'sep2', label: '', sep: true, onPress: () => {} },
               { key: 'greet', label: 'saudação do dia', onPress: async () => { await loadCofreDeadlines($); await greetToday($, true) } },
               { key: 'pet', label: 'afagar', onPress: () => speak($, 'ok', PETS[Math.floor(Math.random() * PETS.length)] ?? 'Presente.') },
@@ -1697,7 +1587,7 @@ async function draw($: any, e: any, next: any) {
                     label={act.label}
                     onPress={async () => {
                       await $.prompt.fill({ text: act.text, mode: 'replace' })
-                      await update($, action, () => null)
+                      await updateAction($, () => null)
                     }}
                   />
                 </Box>
@@ -1733,7 +1623,7 @@ async function draw($: any, e: any, next: any) {
 }
 
 async function hideRow($: any, e: any, next: any) {
-  if (await read($, isQuiet)) {
+  if (await readIsQuiet($)) {
     const { Box } = $.ui.resolve(e) as any
     return <Box />
   }
@@ -1769,7 +1659,7 @@ async function sayTurnEnd($: any, e: any) {
     ok ? (warn ? `${summary} ${warn.text}` : summary) : e.reason === 'aborted' ? 'Interrompido.' : 'O turno terminou com erro.',
     ok ? (st.errors > 0 ? next1 : warn?.action ?? next1) : null,
   )
-  const s = await read($, say)
+  const s = await readSay($)
   settle($, s.seq, 20000)
 }
 
@@ -1932,7 +1822,7 @@ export const register: Register = on => {
 
   // Fechar o painel pelo X da janela devolve o Claudin à faixa.
   on('ui.close', { id: 'claudin' }, async ($, e: any, next) => {
-    if (e.origin?.kind === 'person') await update($, isSide, () => false)
+    if (e.origin?.kind === 'person') await updateIsSide($, () => false)
     return next(e)
   })
 
@@ -1940,7 +1830,7 @@ export const register: Register = on => {
   on('command.run', { command: 'claudin' }, async ($, e: any) => {
     const arg = String(e.args ?? '').trim().toLowerCase()
     if (arg === 'ocultar' || arg === 'esconder') {
-      await update($, isHidden, () => true)
+      await updateIsHidden($, () => true)
       await $.ui.close({ id: 'claudin' })
       return { text: 'Claudin oculto. /claudin traz ele de volta.' }
     }
@@ -1949,7 +1839,7 @@ export const register: Register = on => {
       return { text: where === 'lateral' ? 'Claudin no painel lateral.' : 'Sem espaço para o painel lateral; Claudin ficou acima do prompt.' }
     }
     if (arg === '' || arg === 'prompt' || arg === 'faixa') {
-      const where = await placeClaudin($, arg === '' && (await read($, isSide)))
+      const where = await placeClaudin($, arg === '' && (await readIsSide($)))
       return { text: where === 'lateral' ? 'Claudin de volta no painel lateral.' : 'Claudin de volta acima do prompt.' }
     }
     return { text: 'Uso: /claudin [lateral | prompt | ocultar]. Sem argumento, traz o Claudin de volta onde estava.' }
@@ -1958,7 +1848,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     $.ui.status(undefined)
     await $.command.register({ name: 'claudin', description: 'Traz o Claudin de volta (lateral, prompt ou ocultar)', argumentHint: '[lateral|prompt|ocultar]' })
-    if (await read($, isSide)) await placeClaudin($, true)
+    if (await readIsSide($)) await placeClaudin($, true)
     await loadSprites($)
     await loadSkin($)
     await loadSize($)
