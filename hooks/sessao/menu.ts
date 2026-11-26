@@ -67,7 +67,7 @@ export function readBoxCat($: any) {
   return read($, boxCat)
 }
 
-export function updateBoxCat($: any, change: (value: typeof boxCat.initial) => typeof boxCat.initial) {
+function updateBoxCat($: any, change: (value: typeof boxCat.initial) => typeof boxCat.initial) {
   return update($, boxCat, change)
 }
 
@@ -85,4 +85,22 @@ export function readBoxPage($: any) {
 
 export function updateBoxPage($: any, change: (value: typeof boxPage.initial) => typeof boxPage.initial) {
   return update($, boxPage, change)
+}
+
+// Abre uma aba pela caixa: volta à primeira página, fecha a Cola e carrega o que a aba mostra.
+export async function pickTab($: any, c: string) {
+  if ((await readBoxPage($)) !== 0) await updateBoxPage($, () => 0)
+  if ((await readColaOpen($)) !== false) await updateColaOpen($, () => false)
+  if ((await readBoxCat($)) !== c) await updateBoxCat($, () => c)
+  if (c === 'comandos') await loadCommands($)
+  if (c === 'acoes') await loadContext($)
+  if (c === 'prazos') await loadCofreDeadlines($)
+  if (c === COFRE_CAT) await loadCofreView($)
+}
+
+export async function toggleCola($: any, shown: boolean) {
+  await updateBoxPage($, () => 0)
+  if (!shown) await loadColaView($)
+  await updateColaGroup($, () => '')
+  await updateColaOpen($, () => !shown)
 }
