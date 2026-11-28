@@ -186,7 +186,10 @@ Para refazer o banner: `node assets/build-banner.mjs`. Para refazer as ilustraç
 
 | Caminho | Conteúdo |
 |---|---|
-| `hooks/register.tsx` | O mod inteiro: faixa, painel, caixa de ferramentas, timers, comando `/claudin` |
+| `hooks/register.tsx` | Os eventos que o mod escuta, com o comando `/claudin`; cada um chama o assunto certo |
+| `hooks/sessao/` | O que mexe com a sessão, um arquivo por assunto: fala, timers, agenda, cofre, frota, QG, turno e os demais |
+| `hooks/tela/` | O desenho: faixa e painel, caixa de ferramentas, itens de cada aba e o QG |
+| `hooks/*.ts` | Lógica pura, sem o engine, cada módulo com o seu teste: cenário, cofre, contexto, datas, desenho e os demais |
 | `types/index.d.ts` | O contrato do estado do mod |
 | `tests/claudin.test.tsx` | Testes do `claude plugin test` |
 | `projeto/` | Dossiê do projeto: brief, direção visual, plano e o log de cada etapa |

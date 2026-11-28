@@ -560,7 +560,16 @@ test('atalhos do usuário em <config>/claudin vencem o shortcuts.json do plugin'
   await bootFs($, on, { 'C:/u/.claude/claudin/shortcuts.json': SC('do usuário'), 'shortcuts.json': SC('do plugin') }, { USERPROFILE: 'C:/u' })
   const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
   await openPrompts(ui)
-  expect((await ui.find({ key: 'sc4' }))?.props?.label).toMatch(/do usuário/)
+  expect((await ui.find({ key: 'sc5' }))?.props?.label).toMatch(/do usuário/)
+  await ui.unmount()
+})
+
+test('o atalho TRIZ vem de fábrica, logo antes dos atalhos do usuário', async ($: any, on: any) => {
+  mock.clock(on, { now: 2_050_000 })
+  await bootFs($, on, { 'shortcuts.json': SC('do plugin') }, { USERPROFILE: 'C:/u' })
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
+  await openPrompts(ui)
+  expect((await ui.find({ key: 'sc4' }))?.props?.label).toMatch(/TRIZ/)
   await ui.unmount()
 })
 
@@ -569,7 +578,7 @@ test('sem arquivo do usuário, vale o shortcuts.json do plugin', async ($: any, 
   await bootFs($, on, { 'shortcuts.json': SC('do plugin') }, { USERPROFILE: 'C:/u' })
   const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
   await openPrompts(ui)
-  expect((await ui.find({ key: 'sc4' }))?.props?.label).toMatch(/do plugin/)
+  expect((await ui.find({ key: 'sc5' }))?.props?.label).toMatch(/do plugin/)
   await ui.unmount()
 })
 
@@ -582,7 +591,7 @@ test('CLAUDE_CONFIG_DIR vence o diretório pessoal', async ($: any, on: any) => 
   )
   const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
   await openPrompts(ui)
-  expect((await ui.find({ key: 'sc4' }))?.props?.label).toMatch(/da config/)
+  expect((await ui.find({ key: 'sc5' }))?.props?.label).toMatch(/da config/)
   await ui.unmount()
 })
 
@@ -591,7 +600,7 @@ test('sem nenhuma variável de ambiente o mod segue só com o plugin', async ($:
   await bootFs($, on, { 'shortcuts.json': SC('do plugin') }, {})
   const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
   await openPrompts(ui)
-  expect((await ui.find({ key: 'sc4' }))?.props?.label).toMatch(/do plugin/)
+  expect((await ui.find({ key: 'sc5' }))?.props?.label).toMatch(/do plugin/)
   await ui.unmount()
 })
 
@@ -612,7 +621,7 @@ test('caminho do Windows com barra invertida e barra final é normalizado', asyn
   await bootFs($, on, { 'C:/u/.claude/claudin/shortcuts.json': SC('do usuário') }, { USERPROFILE: String.fromCharCode(67, 58, 92, 117, 92) })
   const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
   await openPrompts(ui)
-  expect((await ui.find({ key: 'sc4' }))?.props?.label).toMatch(/do usuário/)
+  expect((await ui.find({ key: 'sc5' }))?.props?.label).toMatch(/do usuário/)
   await ui.unmount()
 })
 

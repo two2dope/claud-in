@@ -3,6 +3,7 @@
 // A imagem e o que se acrescenta a ela vão num ÚNICO SVG: o desktop mede o layout em células, e dois elementos
 // empilhados deixam uma emenda.
 
+import { contextLevel } from './contexto'
 import { VECTOR_ICON, VECTOR_SIDE } from './icones-vetor'
 
 export const QG_LIMIT = 131072 // caracteres que o Svg do mod aceita
@@ -145,7 +146,7 @@ export const MONITORS: [number, number, number, number][] = [
   [0.477, 0.533, 0.513, 0.682],
 ]
 
-export type Panel = { model?: string; ctx?: number | null; tokens?: number; window?: number; usd?: number; limit5h?: number; limit7d?: number; agents?: number; tools?: number }
+export type Panel = { model?: string; ctx?: number | null; tokens?: number; window?: number; usd?: number; limit5h?: number; limit7d?: number; agents?: number; tools?: number; levels?: number[]; cache?: number; raiox?: string }
 
 // "claude-opus-5-5" vira "OPUS 5.5"; desconhecido, as primeiras letras.
 export function modelShort(id: string | undefined): string {
@@ -184,39 +185,108 @@ export function panelLines(p: Panel): { top: string[]; mid: string[]; low: strin
   return { top, mid, low }
 }
 
+// Cor do texto por nível (0 a 3, as faixas dos Ajustes): verde, amarelo, laranja, vermelho.
+export const LEVEL_COLORS = ['#b9ffc8', '#ffe27a', '#ffa24d', '#ff6b5e']
+const BAR_COLORS = ['#5fd08a', '#e6c84f', '#f08a3c', '#e8574a']
+export const toneOf = (value: number | undefined, levels?: number[]): number =>
+  typeof value === 'number' ? Math.min(levels ? contextLevel(value, levels) : contextLevel(value), LEVEL_COLORS.length - 1) : 0
+
+// Um trecho de linha com a sua cor. No nível mais alto leva um "!" na frente: a cor sozinha não basta para todo mundo.
+type Seg = { t: string; tone: number }
+const mark = (t: string, tone: number): string => (tone >= 3 && t ? `!${t}` : t)
+const segLine = (a: string, ta: number, b: string, tb: number, width: number): Seg[] => {
+  const left = mark(a, ta)
+  const right = mark(b, tb)
+  const gap = Math.max(1, width - left.length - right.length)
+  return [{ t: left, tone: ta }, { t: ' '.repeat(gap), tone: 0 }, { t: right, tone: tb }].filter(x => x.t)
+}
+
 // Um monitor desenhado: moldura, tela e as linhas centradas, com letra do maior tamanho que cabe.
-function monitor(r: [number, number, number, number], lines: string[], w: number, h: number, hot: boolean[] = []): string {
+// Cada linha é um texto de uma cor só ou uma lista de trechos, cada um na sua cor.
+// Uma linha também pode alternar entre duas páginas (fade, 8 s) ou ser um letreiro que rola e para nas pontas.
+// Tudo anima dentro do SVG (CSS), sem redesenho; o CSS das páginas e do letreiro entra em `css`.
+type Line = string | Seg[] | { pages: (string | Seg[])[] } | { ticker: string }
+const TICKER_VISIBLE = 16 // colunas que o letreiro mostra de uma vez; é o que conta para o tamanho da letra
+const lineText = (l: string | Seg[]) => (typeof l === 'string' ? l.length : l.reduce((n, x) => n + x.t.length, 0))
+const lineLen = (l: Line): number =>
+  typeof l === 'string' || Array.isArray(l) ? lineText(l) : 'pages' in l ? Math.max(...l.pages.map(lineText), 1) : Math.min(l.ticker.length, TICKER_VISIBLE)
+export const PAGES_CSS = '@keyframes pga{0%,44%{opacity:1}50%,94%{opacity:0}100%{opacity:1}}@keyframes pgb{0%,44%{opacity:0}50%,94%{opacity:1}100%{opacity:0}}.pga{animation:pga 8s infinite}.pgb{animation:pgb 8s infinite}'
+
+function monitor(r: [number, number, number, number], lines: Line[], w: number, h: number, css: string[] = []): string {
   if (lines.length === 0) return ''
   const esc = (t: string) => t.replace(/[<>&]/g, '')
+  const len = lineLen
   const [x0, y0, x1, y1] = r
   const X = x0 * w
   const Y = y0 * h
   const W = (x1 - x0) * w
   const H = (y1 - y0) * h
   const b = 1.2
-  const longest = Math.max(...lines.map(l => l.length), 1)
+  const longest = Math.max(...lines.map(len), 1)
   const fs = Math.min((W - 2 * b - 1.5) / (longest * 0.6), (H - 2 * b - 0.6) / (lines.length * 1.1))
   const cx = X + W / 2
   const block = lines.length * fs * 1.1
   const top = Y + b + (H - 2 * b - block) / 2 + fs * 0.88
   let out = `<rect x="${X.toFixed(1)}" y="${Y.toFixed(1)}" width="${W.toFixed(1)}" height="${H.toFixed(1)}" rx="0.8" fill="#2a2d2b"/>`
   out += `<rect x="${(X + b).toFixed(1)}" y="${(Y + b).toFixed(1)}" width="${(W - 2 * b).toFixed(1)}" height="${(H - 2 * b).toFixed(1)}" fill="#03170a"/>`
-  lines.forEach((t, k) => {
-    out += `<text x="${cx.toFixed(1)}" y="${(top + k * fs * 1.1).toFixed(1)}" font-size="${fs.toFixed(2)}" fill="${hot[k] ? '#ffcf7a' : '#b9ffc8'}" text-anchor="middle" font-family="monospace" font-weight="700" xml:space="preserve">${esc(t)}</text>`
+  const bodyOf = (l: string | Seg[]) => (typeof l === 'string' ? esc(l) : l.map(x => `<tspan fill="${LEVEL_COLORS[x.tone]}">${esc(x.t)}</tspan>`).join(''))
+  const textAt = (k: number, body: string, extra = '') =>
+    `<text ${extra}x="${cx.toFixed(1)}" y="${(top + k * fs * 1.1).toFixed(1)}" font-size="${fs.toFixed(2)}" fill="${LEVEL_COLORS[0]}" text-anchor="middle" font-family="monospace" font-weight="700" xml:space="preserve">${body}</text>`
+  lines.forEach((l, k) => {
+    if (typeof l === 'string' || Array.isArray(l)) {
+      out += textAt(k, bodyOf(l))
+    } else if ('pages' in l) {
+      // Duas páginas se revezam; com uma só, ela fica parada.
+      const [a, b2] = l.pages
+      if (a !== undefined && b2 !== undefined) {
+        css.push(PAGES_CSS)
+        out += `<g class="pga">${textAt(k, bodyOf(a))}</g><g class="pgb">${textAt(k, bodyOf(b2))}</g>`
+      } else if (a !== undefined) out += textAt(k, bodyOf(a))
+    } else {
+      // Letreiro: cabendo, fica parado e centrado; passando, segura no começo, rola até o fim, segura e volta.
+      const textLen = l.ticker.length * fs * 0.6
+      const visible = W - 2 * b - 1.5
+      const dist = textLen - visible
+      if (dist <= 0) out += textAt(k, esc(l.ticker))
+      else {
+        const id = `tk${Math.round(x0 * 1000)}`
+        css.push(`@keyframes ${id}{0%,22%{transform:translateX(0)}78%,100%{transform:translateX(-${dist.toFixed(1)}px)}}.${id}{animation:${id} 12s ease-in-out infinite alternate}`)
+        out += `<clipPath id="c${id}"><rect x="${(X + b + 0.75).toFixed(1)}" y="${(Y + b).toFixed(1)}" width="${visible.toFixed(1)}" height="${(H - 2 * b).toFixed(1)}"/></clipPath>`
+        out += `<g clip-path="url(#c${id})"><text class="${id}" x="${(X + b + 0.75).toFixed(1)}" y="${(top + k * fs * 1.1).toFixed(1)}" font-size="${fs.toFixed(2)}" fill="${LEVEL_COLORS[0]}" font-family="monospace" font-weight="700" xml:space="preserve">${esc(l.ticker)}</text></g>`
+      }
+    }
   })
   return out
 }
 
 export function panelSvg(p: Panel, working = false, w = 360, h = 76): string {
   const { top, mid, low } = panelLines(p)
+  // A cor segue as faixas dos Ajustes (p.levels): contexto, limite de 5h e de 7 dias usam a mesma.
+  const tCtx = toneOf(p.ctx ?? undefined, p.levels)
+  const t5 = toneOf(p.limit5h, p.levels)
+  const t7 = toneOf(p.limit7d, p.levels)
+  const l5 = typeof p.limit5h === 'number' ? `5H ${Math.round(p.limit5h)}%` : ''
+  const l7 = typeof p.limit7d === 'number' ? `7D ${Math.round(p.limit7d)}%` : ''
+  const topLines: Line[] = top.map(l => (l.startsWith('CTX') ? [{ t: mark(l, tCtx), tone: tCtx }] : l))
+  // No meio, a linha dos limites reveza com a taxa de cache quando as duas existem; embaixo, o raio-x rola.
+  const cacheLine = typeof p.cache === 'number' ? `CACHE HIT ${Math.round(p.cache)}%` : ''
+  const midLines: Line[] = mid.map(l => {
+    if (!/^(5H|7D) /.test(l.trim())) return l
+    const limits = segLine(l5, t5, l7, t7, 16)
+    return cacheLine ? { pages: [limits, cacheLine] } : limits
+  })
+  if (cacheLine && !mid.some(l => /^(5H|7D) /.test(l.trim()))) midLines.push(cacheLine)
+  const lowLines: Line[] = p.raiox && low.length > 0 ? [...low, { ticker: p.raiox }] : low
+  const css: string[] = []
   let out = `<g class="panel" shape-rendering="auto">`
-  out += monitor(DISPLAY, top, w, h, [false, (p.ctx ?? 0) >= 70])
-  out += monitor(DISPLAY_MID, mid, w, h, [false, (p.limit5h ?? 0) >= 80])
-  out += monitor(DISPLAY_LOW, low, w, h)
+  out += monitor(DISPLAY, topLines, w, h)
+  out += monitor(DISPLAY_MID, midLines, w, h, css)
+  out += monitor(DISPLAY_LOW, lowLines, w, h, css)
+  if (css.length) out += `<style>${[...new Set(css)].join('')}</style>`
   if (typeof p.ctx === 'number') {
     const [x0, , x1, y1] = DISPLAY
     const f = Math.max(0, Math.min(1, p.ctx / 100))
-    out += `<rect x="${(x0 * w + 2.2).toFixed(1)}" y="${(y1 * h - 2.1).toFixed(1)}" width="${(((x1 - x0) * w - 4.4) * f).toFixed(2)}" height="0.5" fill="${p.ctx >= 70 ? '#ffcf7a' : '#5fd08a'}"/>`
+    out += `<rect x="${(x0 * w + 2.2).toFixed(1)}" y="${(y1 * h - 2.1).toFixed(1)}" width="${(((x1 - x0) * w - 4.4) * f).toFixed(2)}" height="0.5" fill="${BAR_COLORS[tCtx]}"/>`
   }
   if (working) {
     const [, y0, x1] = DISPLAY

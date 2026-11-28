@@ -1,6 +1,51 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { CONTEXT_PRESETS, DEFAULT_PRESET, contextLevel, contextLine, contextWarn, presetById, readPercent } from './contexto'
+import { CONTEXT_PRESETS, DEFAULT_PRESET, HANDOFF, cacheHit, topCategories, contextLevel, contextLine, contextWarn, presetById, readPercent } from './contexto'
+
+describe('contexto: cache e raio-x', () => {
+  test('taxa de cache: a parte da entrada que o cache serviu, e null sem leitura', () => {
+    expect(cacheHit({ input_tokens: 100, cache_read_input_tokens: 800, cache_creation_input_tokens: 100, output_tokens: 5 })).toBe(80)
+    expect(cacheHit({ input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })).toBeNull()
+    expect(cacheHit({ input_tokens: 50 })).toBe(0)
+    expect(cacheHit(null)).toBeNull()
+    expect(cacheHit(undefined)).toBeNull()
+    expect(cacheHit('x')).toBeNull()
+    expect(cacheHit({ input_tokens: 'a', cache_read_input_tokens: Number.NaN })).toBeNull()
+  })
+
+  test('raio-x: só o que ocupa a janela, da maior para a menor, com rótulos curtos e no máximo cinco', () => {
+    const cat = (name: string, tokens: number, kind = 'used') => ({ name, tokens, kind, color: 'x', isDeferred: false })
+    const b = {
+      categories: [
+        cat('System prompt', 12_000),
+        cat('Messages', 45_300),
+        cat('Free space', 900_000, 'free'),
+        cat('Autocompact buffer', 30_000, 'buffer'),
+        cat('MCP tools', 4_900, 'deferred'),
+        cat('System tools', 8_000),
+        cat('Memory files', 2_100),
+        cat('Skills', 3_000),
+        cat('Custom agents', 900),
+        cat('Vazio', 0),
+      ],
+    }
+    expect(topCategories(b)).toBe('MSG 45k · SYS 12k · TOOLS 8k · SKILL 3k · MEM 2k')
+    expect(topCategories(b, 2)).toBe('MSG 45k · SYS 12k')
+    expect(topCategories({ categories: [cat('Coisa Nova', 1500)] })).toBe('COISAN 2k')
+    expect(topCategories({ categories: [] })).toBeNull()
+    expect(topCategories({})).toBeNull()
+    expect(topCategories(undefined)).toBeNull()
+  })
+})
+
+describe('contexto: handoff', () => {
+  test('é uma ação que só preenche o prompt, distinta do /compact', () => {
+    expect(HANDOFF.label).toBe('handoff')
+    expect(HANDOFF.text).not.toContain('/compact')
+    expect(HANDOFF.text).toContain('próximo passo')
+    expect(contextWarn(0, 90, [50, 70, 85])?.action.text).toBe('/compact ')
+  })
+})
 
 const CEDO = [50, 70, 85]
 const TARDE = [70, 85, 95]
