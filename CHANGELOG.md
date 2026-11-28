@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0 — 2026-11-28
+
+- **Monitores com cor.** No QG, o contexto e os limites de 5 horas e de 7 dias seguem a faixa escolhida em Ajustes, no botão `contexto:`, em verde, amarelo, laranja e vermelho, com `!` no nível mais alto.
+- **Cache e raio-x.** O monitor do meio alterna os limites com `CACHE HIT` (quanto da última resposta veio do cache) e o de baixo ganha um letreiro com o que mais ocupa a janela de contexto. As duas linhas aparecem depois da primeira resposta da sessão.
+- **Handoff.** Na aba Ações, um botão preenche o prompt pedindo o resumo para continuar num chat novo.
+- **Memória do Claude no Cofre.** Com o cofre ligado, a aba mostra quantos itens há na memória do projeto aberto, três títulos e um botão que preenche o prompt para lê-la. Só leitura.
+- **Perfil cognitivo.** Em Ajustes: padrão, ADHD ou PTS-STE. Fora do padrão, a aba Ações oferece um botão que preenche o prompt com a diretriz; quem envia é a pessoa.
+- **TRIZ.** Atalho novo na aba Prompts.
+- **Por dentro.** `hooks/register.tsx` ficou só com os eventos que o mod escuta; o resto foi para `hooks/sessao/`, `hooks/tela/` e módulos puros, com testes novos para as datas.
+
 ## 0.8.2 — 2026-11-20
 
 - **Nova ordem das abas:** Ações, Prompts, Comandos, Timer (antes "Tempo"), Agenda, Frota e Cofre quando existem, e Ajustes por último.
