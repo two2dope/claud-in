@@ -2,7 +2,7 @@
 // que abrem as abas.
 
 import type { FleetRow, Walk } from '../../types'
-import { composeQg, moreBadge, pct, pomodoroOf, SPOTS, stationCol, STATIONS, withHalo, withOutline } from '../cenario'
+import { BENCH_SPOTS, composeQg, type Hotspot, moreBadge, pct, pomodoroOf, SPOTS, stationCol, STATIONS, withHalo, withOutline } from '../cenario'
 import { QG_ART } from '../cenario-arte'
 import { presetById } from '../contexto'
 import { shortType, clip } from '../frota'
@@ -20,17 +20,19 @@ import { readTurn } from '../sessao/turno'
 // porcentagem no ponto marcado, e não por célula inteira: assim ele não pula de lugar quando a janela muda de largura.
 // Pontos quase na mesma vertical (o relógio e a porta, o quadro da lua e o cofre) dividem uma coluna, com uma âncora
 // para cada: coluna estreita demais arredonda para 0% e o botão some.
-type IconCol = { id: string; spots: typeof SPOTS; cx: number; b: [number, number] }
-const ICON_COLS: IconCol[] = (() => {
-  const groups: (typeof SPOTS)[] = []
-  for (const sp of [...SPOTS].sort((a, b) => a.cx - b.cx)) {
+type IconCol = { id: string; spots: Hotspot[]; cx: number; b: [number, number] }
+// Recalculadas a cada desenho porque as bancadas só viram ponto com um agente sentado. A coluna leva o nome do
+// primeiro ponto fixo que tem, para uma bancada que entra nela não mudar a chave.
+const iconCols = (spots: Hotspot[]): IconCol[] => {
+  const groups: Hotspot[][] = []
+  for (const sp of [...spots].sort((a, b) => a.cx - b.cx)) {
     const last = groups[groups.length - 1]
     if (last && sp.cx - last[last.length - 1]!.cx < 0.02) last.push(sp)
     else groups.push([sp])
   }
   const cx = groups.map(g => g.reduce((t, s) => t + s.cx, 0) / g.length)
-  return groups.map((g, i) => ({ id: g[0]!.id, spots: g, cx: cx[i]!, b: [i === 0 ? 0 : (cx[i - 1]! + cx[i]!) / 2, i === groups.length - 1 ? 1 : (cx[i]! + cx[i + 1]!) / 2] }))
-})()
+  return groups.map((g, i) => ({ id: (g.find(s => !s.id.startsWith('bancada-')) ?? g[0]!).id, spots: g, cx: cx[i]!, b: [i === 0 ? 0 : (cx[i - 1]! + cx[i]!) / 2, i === groups.length - 1 ? 1 : (cx[i]! + cx[i + 1]!) / 2] }))
+}
 // Altura de uma linha do painel em fração da altura da faixa: a faixa tem 76/360 da largura, e uma linha mede ~2,2
 // células de largura. Serve para centrar o ícone na vertical no ponto marcado.
 const rowFrac = (cols: number) => (2.2 * 360) / (76 * Math.max(20, cols))
@@ -99,7 +101,7 @@ export async function faixaQg($: any, ui: any, { cols, size, w, sceneSprite, cal
           altura e largura zero no ponto marcado; o ícone fica numa caixa absoluta de 3 células presa à âncora
           (uma célula para a esquerda, para centrar o emoji), então não encolhe nem pula com a janela. */}
       <Box key="qg-zones" position="absolute" top={0} left={0} right={0} bottom={0} flexDirection="row">
-        {ICON_COLS.map(col => {
+        {iconCols([...SPOTS, ...crew.map(c => BENCH_SPOTS[c.seat.bench]!)]).map(col => {
           const sp = col
           const [b0, b1] = col.b
           const half = rowFrac(cols) / 2

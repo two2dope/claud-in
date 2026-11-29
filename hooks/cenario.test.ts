@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { QG_ART } from './cenario-arte'
-import { LEVEL_COLORS, toneOf, NEON_DESK, QG_LIMIT, iconsSvg, MONITORS, ambientSvg, fleetPulse, neonSvg, SPOTS, kTokens, modelShort, panelSvg, STATIONS, composeQg, pct, pomodoroOf, skyAt, stationCol, withHalo, withOutline, moreBadge } from './cenario'
+import { LEVEL_COLORS, toneOf, NEON_DESK, QG_LIMIT, iconsSvg, MONITORS, ambientSvg, fleetPulse, neonSvg, SPOTS, kTokens, modelShort, panelSvg, STATIONS, composeQg, pct, pomodoroOf, skyAt, stationCol, withHalo, withOutline, moreBadge, BENCH_SPOTS } from './cenario'
 
 const HORA = (h: number, m = 0) => h * 60 + m
 
@@ -23,7 +23,7 @@ describe('QG: a arte', () => {
 
 describe('QG: pontos clicáveis e bancadas', () => {
   test('onze pontos, cada um com a aba que abre, dentro da imagem', () => {
-    expect(SPOTS.map(s => [s.id, s.tab])).toEqual([['sobre', 'sobre'], ['ajustes', 'ajustes'], ['cola', 'comandos'], ['neon', ''], ['luz', ''], ['cofre', 'cofre'], ['prompts', 'prompts'], ['agenda', 'prazos'], ['servidor', 'acoes'], ['tempo', 'tempo'], ['frota', 'frota']])
+    expect(SPOTS.map(s => [s.id, s.tab])).toEqual([['sobre', 'sobre'], ['ajustes', 'ajustes'], ['cola', 'comandos'], ['neon', ''], ['luz', ''], ['cofre', 'cofre'], ['prompts', 'prompts'], ['agenda', 'prazos'], ['servidor', 'acoes'], ['tempo', 'tempo'], ['skin', '']])
     for (const s of SPOTS) {
       expect(s.x0).toBeGreaterThanOrEqual(0)
       expect(s.x1).toBeLessThanOrEqual(1)
@@ -343,6 +343,10 @@ describe('QG 0.8.0: ícones próprios dentro da faixa', () => {
 })
 
 describe('QG: destaque dos agentes na bancada', () => {
+  test('cada bancada é um ponto que abre a frota, no lugar onde a miniatura fica', () => {
+    expect(BENCH_SPOTS.map(s => [s.id, s.tab, s.cx])).toEqual(STATIONS.map((cx, i) => [`bancada-${i}`, 'frota', cx]))
+  })
+
   const mini = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><g id="corpo"/></svg>'
 
   test('o halo na cor da criatura fica atrás dela e pulsa enquanto ela trabalha', () => {
