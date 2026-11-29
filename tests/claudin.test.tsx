@@ -1726,6 +1726,31 @@ test('clicar num agente na bancada abre a frota, e o segundo clique fecha', asyn
   await ui.unmount()
 })
 
+test('com a frota aberta, clicar em outro agente não fecha; só o mesmo agente de novo', async ($: any, on: any) => {
+  await bootFrota($, on, {}, { cenario: true })
+  await spawnAll($, [['e1', 'Explore'], ['p1', 'Plan']])
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  const aberta = async () => (await ui.find({ key: 'chip-frota' }))?.props?.backgroundColor === '#D97757'
+  await ui.press({ key: 'spot-bancada-0' })
+  expect(await aberta()).toBe(true)
+  await ui.press({ key: 'spot-bancada-1' })
+  expect(await aberta()).toBe(true)
+  await ui.press({ key: 'spot-bancada-1' })
+  expect(await ui.find({ key: 'chip-frota' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('com a aba Frota aberta pela caixa, o clique num agente a mantém aberta', async ($: any, on: any) => {
+  await bootFrota($, on, {}, { cenario: true })
+  await spawnAll($, [['e1', 'Explore']])
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  await ui.press({ key: 'tb' })
+  await ui.press({ key: 'cat-frota' })
+  await ui.press({ key: 'spot-bancada-0' })
+  expect((await ui.find({ key: 'chip-frota' }))?.props?.backgroundColor).toBe('#D97757')
+  await ui.unmount()
+})
+
 test('a bancada ocupada perto do cofre divide a coluna sem tirar os outros pontos', async ($: any, on: any) => {
   await bootFrota($, on, {}, { cenario: true })
   await spawnAll($, [['e1', 'Explore'], ['p1', 'Plan'], ['g1', 'general-purpose']])

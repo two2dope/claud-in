@@ -21,6 +21,9 @@ export const COFRE_CAT = 'cofre' // a aba só aparece com o cofre ligado
 export const SOBRE_CAT = 'sobre' // aba escondida: só a placa de madeira do QG abre
 export const CAT_LABEL: Record<string, string> = { prompts: 'Prompts', acoes: 'Ações', comandos: 'Comandos', ajustes: 'Ajustes', tempo: 'Timer', prazos: 'Agenda', frota: 'Frota', cofre: 'Cofre' }
 
+// O último ponto clicado, para saber se o clique numa bancada repete o mesmo agente.
+let lastBench = ''
+
 // Uma zona do QG abre a aba do que o objeto representa (a luz, o neon e o caranguejo agem na hora); com o cofre
 // desligado só o Claudin avisa.
 // Os menus gravam só o que muda: cada gravação redesenha o painel inteiro (com a faixa do QG).
@@ -31,9 +34,12 @@ export async function openSpot($: any, id: string) {
   if (spot.id === 'luz') return toggleLights($)
   if (spot.id === 'neon') return toggleNeon($)
   if (spot.id === 'skin') return nextSkin($)
-  // Segundo clique no mesmo objeto com a aba dele aberta: fecha o menu.
+  // Segundo clique no mesmo objeto com a aba dele aberta: fecha o menu. As bancadas dividem a aba Frota, então só o
+  // mesmo agente clicado de novo fecha; outro agente a mantém aberta.
   const tab = spot.id === 'sobre' ? SOBRE_CAT : spot.tab
-  if ((await read($, boxOpen)) && (await read($, boxCat)) === tab) {
+  const sameObject = !spot.id.startsWith('bancada-') || spot.id === lastBench
+  lastBench = spot.id
+  if (sameObject && (await read($, boxOpen)) && (await read($, boxCat)) === tab) {
     await update($, boxOpen, () => false)
     return
   }
