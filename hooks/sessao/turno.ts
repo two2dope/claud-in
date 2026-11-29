@@ -7,7 +7,7 @@ import { contextLevel, contextWarn, presetById } from '../contexto'
 import { liveCount } from '../frota'
 import { base, short } from '../texto'
 import { loadContext, readCtxLevel, readCtxPreset, updateCtxLevel } from './contexto'
-import { readSay, speak, updateSay } from './fala'
+import { pinAction, readSay, speak, updateSay } from './fala'
 import { readFleet } from './frota'
 
 const lastCmd = atom({ plugin: 'claudin', key: 'lastCmd' } as const, '')
@@ -55,6 +55,7 @@ export async function sayTurnEnd($: any, e: any) {
       : st.files.length > 0
         ? { label: 'rodar testes', text: 'Rode os testes do projeto e me diga o resultado.' }
         : null
+  await pinAction($, null) // o turno acabou: daqui em diante manda o botão do resumo
   await speak(
     $,
     ok ? (st.errors ? 'err' : warn?.mood === 'alert' ? 'alert' : 'ok') : 'err',
@@ -78,6 +79,7 @@ export function readTurn($: any) {
 }
 
 export async function resetTurn($: any) {
+  await pinAction($, null)
   await update($, turn, () => ({ files: [], cmds: 0, errors: 0, agents: 0 }))
 }
 
@@ -128,10 +130,12 @@ export async function afterTool($: any, e: any, ran: any, target: string) {
   try {
     if (ran && (ran.isError === true || ran.deny !== undefined)) {
       await update($, turn, (s: TurnStats) => ({ ...s, errors: s.errors + 1 }))
-      await speak($, 'err', `Falhou: ${t === 'Bash' ? short(e.command, 28) : `${t} ${target}`}. Quer que eu investigue?`, {
+      const act = {
         label: 'investigar',
         text: `Investigue por que falhou: ${t === 'Bash' ? e.command : `${t} em ${e.file_path ?? ''}`}. Explique a causa e proponha o próximo passo.`,
-      })
+      }
+      await pinAction($, act)
+      await speak($, 'err', `Falhou: ${t === 'Bash' ? short(e.command, 28) : `${t} ${target}`}. Quer que eu investigue?`, act)
     }
   } catch {
     // idem

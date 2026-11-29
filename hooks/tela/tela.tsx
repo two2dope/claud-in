@@ -13,7 +13,7 @@ import { readFleetMap, readMiniArt, readSizeIdx, readSkin, readSkinArt, readSpri
 import { readCofre, readCofreDeadlines, readCofreView, readNoteText } from '../sessao/cofre'
 import { readCmds, readCola, readColaGroup, readColaOpen, readColaQuery, readColaView, readExtraShortcuts, readFavs, readQuery } from '../sessao/comandos'
 import { readCtxPct, readCtxPreset, readProfile, readProfileTold } from '../sessao/contexto'
-import { readAction, readLog, readMode, readSay, updateAction } from '../sessao/fala'
+import { readAction, readLog, readMode, readSay, releaseAction } from '../sessao/fala'
 import { readFleet } from '../sessao/frota'
 import { paneIsUp, readIsHidden, readIsLogOpen, readIsQuiet, readIsSide } from '../sessao/lugar'
 import { CATS, COFRE_CAT, FLEET_CAT, readBoxCat, readBoxOpen, readBoxPage, SOBRE_CAT } from '../sessao/menu'
@@ -155,7 +155,7 @@ export async function draw($: any, e: any, next: any) {
                     label={act.label}
                     onPress={async () => {
                       await $.prompt.fill({ text: act.text, mode: 'replace' })
-                      await updateAction($, () => null)
+                      await releaseAction($, act)
                     }}
                   />
                 </Box>

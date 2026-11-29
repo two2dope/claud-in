@@ -12,6 +12,8 @@ const say = atom({ plugin: 'claudin', key: 'say' } as const, {
 const log = atom({ plugin: 'claudin', key: 'log' } as const, [] as string[])
 const mode = atom({ plugin: 'claudin', key: 'mode' } as const, { kind: 'normal', until: 0 } as Mode)
 const action = atom({ plugin: 'claudin', key: 'action' } as const, null as Action | null)
+// O botão de uma falha: fica no balão até o fim do turno, mesmo com falas novas por cima.
+const pinned = atom({ plugin: 'claudin', key: 'pinned' } as const, null as Action | null)
 const MODE_LINE: Record<ModeKind, string> = {
   normal: 'Modo normal.',
   cafe: 'Café na mão. Pode mandar.',
@@ -27,7 +29,8 @@ export async function speak($: any, mood: Mood, text: string, act: Action | null
   await update($, log, (l: string[]) => [...l, text].slice(-6))
   const m = await read($, mode)
   if ((m.kind === 'meditar' || m.kind === 'cigarro') && mood !== 'err' && mood !== 'alert') return false
-  await update($, action, () => act)
+  const held = await read($, pinned)
+  await update($, action, () => act ?? held)
   await update($, say, (s: Say) => ({ mood, text, seq: s.seq + 1 }))
   return true
 }
@@ -44,6 +47,16 @@ export function readAction($: any) {
 
 export function updateAction($: any, change: (value: typeof action.initial) => typeof action.initial) {
   return update($, action, change)
+}
+
+export function pinAction($: any, act: Action | null) {
+  return update($, pinned, () => act)
+}
+
+// Botão usado: sai do balão e, se era o da falha, não volta com a próxima fala.
+export async function releaseAction($: any, used: Action) {
+  await update($, pinned, (p: Action | null) => (p?.text === used.text ? null : p))
+  await update($, action, () => null)
 }
 
 export function readLog($: any) {

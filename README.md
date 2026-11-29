@@ -71,7 +71,7 @@ As imagens abaixo são animadas e foram desenhadas a partir do próprio código 
 **Tira o ruído do chat.** As linhas de ferramenta e o "Em execução" saem da conversa e ficam no balão e no histórico do Claudin. O botão `ver tools` traz tudo de volta quando você quiser conferir.
 
 **Avisa na hora certa.**
-- Falha de ferramenta, com um botão que já preenche o prompt para investigar.
+- Falha de ferramenta ou de subagente, com um botão que já preenche o prompt para investigar. O botão fica no balão até o fim do turno, mesmo com outras ferramentas rodando.
 - Tarefa que passa de 30 segundos.
 - Comando de risco, como `rm -rf`, `git push --force`, `git reset --hard` e `drop table`. A lista é curta e não substitui as permissões do app.
 - Resumo no fim do turno, com a próxima ação sugerida.

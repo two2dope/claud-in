@@ -7,7 +7,7 @@ import { STATIONS } from '../cenario'
 import { clip, failSay, finish, liveCount, reconcile, revive, shouldSaySpawn, spawnSay, upsert } from '../frota'
 import { seatRows } from '../minis'
 import { readFleetMap } from './aparencia'
-import { speak } from './fala'
+import { pinAction, speak } from './fala'
 
 const fleet = atom({ plugin: 'claudin', key: 'fleet' } as const, [] as FleetRow[])
 
@@ -25,6 +25,7 @@ async function commitFleet($: any, fn: (rows: FleetRow[]) => FleetRow[]) {
     if (r.state !== 'failed' || told.has(r.id)) continue
     told.add(r.id)
     const f = failSay(r)
+    await pinAction($, f.action)
     await speak($, 'err', f.text, f.action)
   }
   for (const id of told) if (!rows.some(r => r.id === id)) told.delete(id)

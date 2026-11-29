@@ -1735,6 +1735,72 @@ test('a bancada ocupada perto do cofre divide a coluna sem tirar os outros ponto
   await ui.unmount()
 })
 
+// ── o botão de falha fica no balão até o fim do turno ──────────────────────────
+const failing = async ($: any, on: any) => {
+  mock.clock(on, { now: 900_000 })
+  ids(on)
+  on('prompt.submit', () => ({ text: 'oi' }))
+  on('tool.call', (_: any, e: any) => (e.tool === 'Bash' ? { result: 'boom', isError: true } : { result: {} }))
+  let filled = ''
+  on('prompt.fill', (_: any, e: any) => {
+    filled = e.text
+    return { isFilled: true }
+  })
+  return () => filled
+}
+const actLabel = async (ui: any) => (await ui.find({ key: 'act' }))?.props?.label
+
+test('depois de uma falha, o botão investigar continua mesmo com outras ferramentas rodando', async ($: any, on: any) => {
+  const filled = await failing($, on)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  await $.tool.call({ tool: 'Read', file_path: 'x.ts' })
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
+  expect(await ui.find({ type: 'Text', text: /Lendo x\.ts/ })).toBeDefined()
+  expect(await actLabel(ui)).toBe('investigar')
+  await ui.press({ key: 'act' })
+  expect(filled()).toContain('npm test')
+  await ui.unmount()
+})
+
+test('apertado o botão, a próxima ferramenta não o traz de volta', async ($: any, on: any) => {
+  await failing($, on)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
+  await ui.press({ key: 'act' })
+  await $.tool.call({ tool: 'Read', file_path: 'x.ts' })
+  expect(await ui.find({ key: 'act' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('um pedido novo solta o botão da falha anterior', async ($: any, on: any) => {
+  await failing($, on)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  await $.prompt.submit({ text: 'oi' })
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
+  expect(await ui.find({ key: 'act' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('no fim do turno o resumo manda no botão', async ($: any, on: any) => {
+  await failing($, on)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  await $.turn.complete({ answer: '', reason: 'aborted', durationMs: 1, isAborted: true, turnId: 'main' })
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
+  expect(await ui.find({ type: 'Text', text: /Interrompido/ })).toBeDefined()
+  expect(await ui.find({ key: 'act' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a falha de um subagente também fica no botão enquanto o turno segue', async ($: any, on: any) => {
+  await failing($, on)
+  await $.agent.spawn(SPAWN('mapear hooks'))
+  await $.turn.complete(DONE('a1', 'error'))
+  await $.tool.call({ tool: 'Read', file_path: 'x.ts' })
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
+  expect(await actLabel(ui)).toBe('investigar')
+  await ui.unmount()
+})
+
 // ── QG: o Claudin anda DENTRO da faixa; o balão fica logo abaixo, com a seta para cima ───────
 test('com a faixa ligada o mascote fica dentro dela, e sem a faixa continua na linha de sempre', async ($: any, on: any) => {
   mock.clock(on, { now: NOV19 })
