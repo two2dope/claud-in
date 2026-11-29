@@ -3,6 +3,7 @@
 import { atom, read, update } from 'claude-code'
 
 import type { Mood, Say, Walk } from '../../types'
+import { standAt } from '../cenario'
 import { checkReminders } from './agenda'
 import { readMode, readSay, updateMode, updateSay } from './fala'
 import { syncFleet } from './frota'
@@ -34,7 +35,7 @@ export async function stroll($: any) {
   // No QG o Claudin anda até um objetivo: o canto do que está fazendo ou o objeto clicado. Chegando, fica um pouco.
   if (await readCenario($)) {
     const at = SCENE_AT[s.mood as Mood]
-    const workGoal = at === undefined ? undefined : Math.round(((at - SCENE_X0) / SCENE_SPAN) * MAX_X)
+    const workGoal = at === undefined ? undefined : Math.round(((standAt(at) - SCENE_X0) / SCENE_SPAN) * MAX_X)
     if (workGoal === undefined && s.mood !== 'idle' && s.mood !== 'ok') return
     // Só grava quando a posição muda: cada gravação redesenha o painel inteiro, com a faixa do QG.
     const w0 = await read($, walk)
@@ -75,7 +76,7 @@ export function readWalk($: any) {
 
 // Manda o Claudin até um ponto do QG (fração da largura); o passo acontece no passeio e ele fica um pouco por lá.
 export async function andarAte($: any, cx: number) {
-  const goal = Math.round(Math.max(0, Math.min(1, (cx - SCENE_X0) / SCENE_SPAN)) * MAX_X)
+  const goal = Math.round(Math.max(0, Math.min(1, (standAt(cx) - SCENE_X0) / SCENE_SPAN)) * MAX_X)
   const w = await read($, walk)
   if (w.goal !== goal && w.x !== goal) await update($, walk, (): Walk => ({ x: w.x, dir: goal >= w.x ? 1 : -1, goal }))
 }

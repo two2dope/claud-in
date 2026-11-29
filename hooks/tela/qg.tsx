@@ -2,11 +2,11 @@
 // que abrem as abas.
 
 import type { FleetRow, Walk } from '../../types'
-import { BENCH_SPOTS, composeQg, type Hotspot, moreBadge, pct, pomodoroOf, SPOTS, stationCol, STATIONS, withHalo, withOutline } from '../cenario'
+import { BENCH_SPOTS, benchSize, composeQg, type Hotspot, moreBadge, pct, pomodoroOf, SPOTS, stationCol, STATIONS, withHalo, withOutline } from '../cenario'
 import { QG_ART } from '../cenario-arte'
 import { presetById } from '../contexto'
 import { shortType, clip } from '../frota'
-import { MINI_BASE } from '../minis-arte'
+import { MINI_GLOW } from '../minis-arte'
 import { SIZES } from '../sessao/aparencia'
 import { readCtxPreset } from '../sessao/contexto'
 import { openSpot } from '../sessao/menu'
@@ -55,8 +55,7 @@ export async function faixaQg($: any, ui: any, { cols, size, w, sceneSprite, cal
   const live = calm ? [] : fleetRows.filter(r => r.state === 'running' || r.state === 'waiting')
   const crew = live.flatMap(r => (r.seat && miniSprites[r.seat.kind] ? [{ row: r, seat: r.seat }] : []))
   const waitingOutside = live.length - crew.length
-  // Maiores que ao lado do mascote, para saltar do cenário; no painel estreito encolhem para não se cobrirem.
-  const benchPx = Math.min(Math.round(size.h * 0.85), Math.max(30, Math.round(cols * 0.85)))
+  const benchPx = benchSize(size.h, cols) // maiores que ao lado do mascote, para saltar do cenário
   const benchCells = Math.ceil(benchPx / 8)
   // Posição do Claudin na faixa (o passeio leva ele até o canto do que está fazendo). O sprite mede ~size.w/8
   // células; a conta centra ele no ponto e não deixa sair pelas bordas.
@@ -85,7 +84,7 @@ export async function faixaQg($: any, ui: any, { cols, size, w, sceneSprite, cal
       {crew.map(({ row, seat }) => (
         <Box key={`qg-mini-${seat.kind}`} position="absolute" bottom={0} left={stationCol(seat.bench, cols, benchCells)}>
           <Svg
-            source={withHalo(withOutline(miniSprites[seat.kind]!), MINI_BASE[seat.kind], row.state === 'running')}
+            source={withHalo(withOutline(miniSprites[seat.kind]!), MINI_GLOW[seat.kind], row.state === 'running')}
             alt={`Agente ${shortType(row.type) || 'subagente'}${row.description ? `: ${clip(row.description, 40)}` : ''}${row.state === 'waiting' ? ' (esperando)' : ''}`}
             width={benchPx}
             height={benchPx}

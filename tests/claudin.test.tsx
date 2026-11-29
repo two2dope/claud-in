@@ -2008,6 +2008,24 @@ test('a placa de madeira abre o Sobre, com a versão e os links do projeto', asy
   await ui.unmount()
 })
 
+test('depois de ir ao relógio, o Claudin para ao lado da porta, sem cobrir o caranguejo', async ($: any, on: any) => {
+  const clock = mock.clock(on, { now: NOV19 })
+  await bootFs($, on, {}, { USERPROFILE: 'C:/u' }, { cenario: true })
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  await ui.press({ key: 'spot-tempo' })
+  await clock.advance(15_000)
+  expect(await claudinLeft(ui)).toBeGreaterThanOrEqual(86) // a porta fica na coluna 84 de 100
+  await ui.unmount()
+})
+
+test('no QG o caranguejinho brilha na cor viva', async ($: any, on: any) => {
+  await bootFrota($, on, {}, { cenario: true })
+  await spawnAll($, [['e1', 'Explore'], ['e2', 'Explore']])
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  expect(JSON.stringify(await ui.find({ key: 'qg-mini-caranguejinho' }))).toContain('#35e6ff')
+  await ui.unmount()
+})
+
 test('o tamanho cresceu: médio é o antigo grande e o grande passou dele', async ($: any, on: any) => {
   mock.clock(on, { now: NOV19 })
   await bootFs($, on, {}, { USERPROFILE: 'C:/u' })

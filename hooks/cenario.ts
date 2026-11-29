@@ -26,6 +26,12 @@ export const SPOTS: Spot[] = [
   { id: 'skin', tab: '', label: 'Caranguejo da porta: troca a skin do Claudin', name: 'Skin', pin: '🦀', cx: 0.845, cy: 0.572, always: true, x0: 0.818, y0: 0.42, x1: 0.872, y1: 0.93 },
 ]
 
+// Onde o Claudin pode parar: perto do caranguejo da porta ele passa para a direita, para não cobrir o botão.
+export const standAt = (cx: number): number => {
+  const door = SPOTS.find(s => s.id === 'skin')!.cx
+  return Math.abs(cx - door) < 0.065 ? door + 0.07 : cx
+}
+
 // Porcentagens CSS de uma zona, para o desktop pôr o retângulo clicável sobre o objeto.
 // Inteiro: o motor só aceita porcentagem inteira ("12%"), e 1% da faixa é menos de um objeto.
 export const pct = (f: number): string => `${Math.round(Math.max(0, Math.min(1, f)) * 100)}%`
@@ -491,6 +497,10 @@ export function withOutline(svg: string): string {
     `<feMerge><feMergeNode in="sh"/><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`
   return svg.slice(0, open).replace(vb[0], box) + filter + `<g filter="url(#ol)">` + svg.slice(open, end) + '</g></svg>'
 }
+
+// Lado da miniatura na bancada, em px: até 85% da altura do Claudin e nunca tão alta que cubra o monitor de baixo
+// (a faixa cresce com as colunas do painel).
+export const benchSize = (claudinH: number, cols: number): number => Math.max(22, Math.min(Math.round(claudinH * 0.85), Math.floor(cols * 0.65)))
 
 // Destaque de um agente na bancada: um brilho na cor da criatura em volta da silhueta, atrás dela. Pulsa enquanto
 // ela trabalha e fica parado e fraco enquanto espera. O viewBox ganha folga para o brilho não ser cortado (use uma

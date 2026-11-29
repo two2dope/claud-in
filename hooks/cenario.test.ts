@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { QG_ART } from './cenario-arte'
-import { LEVEL_COLORS, toneOf, NEON_DESK, QG_LIMIT, iconsSvg, MONITORS, ambientSvg, fleetPulse, neonSvg, SPOTS, kTokens, modelShort, panelSvg, STATIONS, composeQg, pct, pomodoroOf, skyAt, stationCol, withHalo, withOutline, moreBadge, BENCH_SPOTS } from './cenario'
+import { LEVEL_COLORS, toneOf, NEON_DESK, QG_LIMIT, iconsSvg, MONITORS, ambientSvg, fleetPulse, neonSvg, SPOTS, kTokens, modelShort, panelSvg, STATIONS, composeQg, pct, pomodoroOf, skyAt, stationCol, withHalo, withOutline, moreBadge, BENCH_SPOTS, benchSize, DISPLAY_LOW, standAt } from './cenario'
 
 const HORA = (h: number, m = 0) => h * 60 + m
 
@@ -392,5 +392,26 @@ describe('QG: destaque dos agentes na bancada', () => {
   test('a placa de quem ficou sem bancada mostra a contagem', () => {
     expect(moreBadge(3)).toContain('>+3</text>')
     expect(moreBadge(3).startsWith('<svg ')).toBe(true)
+  })
+})
+
+describe('QG: nada em cima do que se lê ou clica', () => {
+  test('o topo do bicho mais alto fica abaixo do monitor de baixo, em painel largo ou estreito', () => {
+    for (const cols of [45, 60, 80, 120]) {
+      const faixa = (cols * 8 * 76) / 360 // altura da faixa em px, com célula de 8 px
+      const sobra = (1 - DISPLAY_LOW[3]) * faixa
+      expect(benchSize(48, cols) * 0.872).toBeLessThanOrEqual(sobra)
+    }
+  })
+
+  test('o bicho não passa do tamanho do Claudin escolhido nem some no painel estreito', () => {
+    expect(benchSize(48, 200)).toBe(41)
+    expect(benchSize(48, 20)).toBe(22)
+  })
+
+  test('o Claudin não para em cima do caranguejo da porta', () => {
+    const porta = SPOTS.find(s => s.id === 'skin')!.cx
+    for (const cx of [0.8, 0.84, 0.841, porta, 0.89]) expect(standAt(cx) - porta).toBeGreaterThanOrEqual(0.065)
+    for (const cx of [0.27, 0.44, 0.6, 0.776]) expect(standAt(cx)).toBe(cx)
   })
 })

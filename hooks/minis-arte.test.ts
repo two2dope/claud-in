@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { palOf } from './desenho'
-import { MINI_BASE, miniSvg } from './minis-arte'
+import { MINI_BASE, MINI_GLOW, miniSvg } from './minis-arte'
 import { MINI_KINDS } from './minis'
 
 describe('miniaturas da frota desenhadas em código', () => {
@@ -41,5 +41,21 @@ describe('miniaturas da frota desenhadas em código', () => {
       const trans = [...svg.matchAll(/<animateTransform[^>]*values="([^"]+)"/g)]
       for (const m of trans) for (const v of m[1]!.split(';')) for (const n of v.trim().split(/\s+/)) expect(Math.abs(Number(n))).toBeLessThanOrEqual(0.5)
     }
+  })
+})
+
+describe('miniaturas nas bancadas', () => {
+  test('toda criatura pisa no chão da caixa: o ponto mais baixo encosta em 12', () => {
+    for (const kind of MINI_KINDS) {
+      const svg = miniSvg(kind)
+      const desce = Number(/<g transform="translate\(0 (\d+)\)">/.exec(svg)![1])
+      const pes = Math.max(...[...svg.matchAll(/<rect x="[\d.]+" y="([\d.]+)" width="[\d.]+" height="([\d.]+)"/g)].map(m => Number(m[1]) + Number(m[2])))
+      expect(pes + desce).toBe(12)
+    }
+  })
+
+  test('o caranguejinho cinza brilha numa cor viva; as outras brilham na própria cor', () => {
+    expect(MINI_GLOW.caranguejinho).not.toBe(MINI_BASE.caranguejinho)
+    for (const k of MINI_KINDS) if (k !== 'caranguejinho') expect(MINI_GLOW[k]).toBe(MINI_BASE[k])
   })
 })
