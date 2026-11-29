@@ -2008,6 +2008,18 @@ test('a placa de madeira abre o Sobre, com a versão e os links do projeto', asy
   await ui.unmount()
 })
 
+test('o Sobre leva também ao Brainiact, o irmão no Antigravity', async ($: any, on: any) => {
+  mock.clock(on, { now: NOV19 })
+  await bootFs($, on, {}, { USERPROFILE: 'C:/u' }, { cenario: true })
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  await ui.press({ key: 'spot-sobre' })
+  await ui.press({ key: 'next' })
+  const link = JSON.stringify(await ui.find({ key: 'sb-bra' }))
+  expect(link).toContain('https://github.com/two2dope/brainiact')
+  expect(link).toContain('Brainiact')
+  await ui.unmount()
+})
+
 test('depois de ir ao relógio, o Claudin para ao lado da porta, sem cobrir o caranguejo', async ($: any, on: any) => {
   const clock = mock.clock(on, { now: NOV19 })
   await bootFs($, on, {}, { USERPROFILE: 'C:/u' }, { cenario: true })
