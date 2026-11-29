@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { QG_ART } from './cenario-arte'
-import { LEVEL_COLORS, toneOf, NEON_DESK, QG_LIMIT, iconsSvg, MONITORS, ambientSvg, fleetPulse, neonSvg, SPOTS, kTokens, modelShort, panelSvg, STATIONS, composeQg, pct, pomodoroOf, skyAt, stationCol, withOutline } from './cenario'
+import { LEVEL_COLORS, toneOf, NEON_DESK, QG_LIMIT, iconsSvg, MONITORS, ambientSvg, fleetPulse, neonSvg, SPOTS, kTokens, modelShort, panelSvg, STATIONS, composeQg, pct, pomodoroOf, skyAt, stationCol, withHalo, withOutline, moreBadge } from './cenario'
 
 const HORA = (h: number, m = 0) => h * 60 + m
 
@@ -339,5 +339,54 @@ describe('QG 0.8.0: ícones próprios dentro da faixa', () => {
     expect(tudo.length).toBeLessThanOrEqual(QG_LIMIT)
     expect(tudo).toContain('class="icones"')
     expect(tudo).toContain('class="vida"')
+  })
+})
+
+describe('QG: destaque dos agentes na bancada', () => {
+  const mini = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><g id="corpo"/></svg>'
+
+  test('o halo na cor da criatura fica atrás dela e pulsa enquanto ela trabalha', () => {
+    const out = withHalo(mini, '#5b8def', true)
+    expect(out).toContain('class="halo"')
+    expect(out).toContain('#5b8def')
+    expect(out).toContain('repeatCount="indefinite"')
+    expect(out.indexOf('class="halo"')).toBeLessThan(out.indexOf('id="corpo"'))
+  })
+
+  test('esperando, o halo fica parado', () => {
+    const out = withHalo(mini, '#5b8def', false)
+    expect(out).toContain('class="halo"')
+    expect(out).not.toContain('<animate')
+  })
+
+  test('fica fora do contorno', () => {
+    const out = withHalo(withOutline(mini), '#5b8def', true)
+    expect(out.indexOf('class="halo"')).toBeLessThan(out.indexOf('filter="url(#ol)"'))
+  })
+
+  test('o clarão segue a silhueta e ganha folga no viewBox para não ser cortado', () => {
+    const out = withHalo(mini, '#5b8def', true)
+    expect(out).toContain('href="#bicho"')
+    expect(out).toContain('<g id="bicho"><g id="corpo"/></g>')
+    expect(out).toContain('operator="dilate"')
+    const [x, y, w, h] = /viewBox="([^"]+)"/.exec(out)![1]!.split(' ').map(Number) as [number, number, number, number]
+    expect(x).toBeLessThan(0)
+    expect(y).toBeLessThan(0)
+    expect(w).toBeGreaterThan(12)
+    expect(h).toBeGreaterThan(12)
+  })
+
+  test('arte do usuário sem viewBox passa intacta', () => {
+    expect(withHalo('<svg id="meu"/>', '#5b8def', true)).toBe('<svg id="meu"/>')
+  })
+
+  test('a coluna da bancada centra miniaturas de qualquer largura', () => {
+    expect(stationCol(0, 60, 6)).toBe(Math.round(STATIONS[0]! * 60 - 3))
+    expect(stationCol(0, 60)).toBe(Math.round(STATIONS[0]! * 60) - 1)
+  })
+
+  test('a placa de quem ficou sem bancada mostra a contagem', () => {
+    expect(moreBadge(3)).toContain('>+3</text>')
+    expect(moreBadge(3).startsWith('<svg ')).toBe(true)
   })
 })

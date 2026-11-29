@@ -1643,6 +1643,64 @@ test('sem a faixa as miniaturas continuam ao lado do mascote', async ($: any, on
   await ui.unmount()
 })
 
+const KINDS = ['siri', 'garca', 'guaiamum', 'aratu', 'caranguejinho']
+const qgCrew = async (ui: any) => {
+  const out: string[] = []
+  for (const k of KINDS) if (await ui.find({ key: `qg-mini-${k}` })) out.push(k)
+  return out
+}
+
+test('no QG cada agente tem a sua bancada: quatro tipos diferentes aparecem os quatro', async ($: any, on: any) => {
+  await bootFrota($, on, {}, { cenario: true })
+  await spawnAll($, [['e1', 'Explore'], ['p1', 'Plan'], ['g1', 'general-purpose'], ['r1', 'code-reviewer']])
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  expect(await qgCrew(ui)).toEqual(['siri', 'garca', 'guaiamum', 'aratu'])
+  expect(await ui.find({ key: 'qg-mini-more' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('no QG agentes do mesmo tipo viram criaturas diferentes, e o alt guarda o tipo', async ($: any, on: any) => {
+  await bootFrota($, on, {}, { cenario: true })
+  await spawnAll($, [['e1', 'Explore'], ['e2', 'Explore'], ['e3', 'Explore']])
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  expect(await qgCrew(ui)).toEqual(['siri', 'garca', 'caranguejinho'])
+  const segundo = JSON.stringify(await ui.find({ key: 'qg-mini-caranguejinho' }))
+  expect(segundo).toContain('Agente Explore: e2')
+  expect(segundo).toContain('halo')
+  await ui.unmount()
+})
+
+test('no QG quem não cabe nas quatro bancadas vira +N', async ($: any, on: any) => {
+  await bootFrota($, on, {}, { cenario: true })
+  await spawnAll($, ['a', 'b', 'c', 'd', 'e', 'f'].map(id => [id, 'Explore'] as [string, string]))
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  expect(await qgCrew(ui)).toHaveLength(4)
+  expect(JSON.stringify(await ui.find({ key: 'qg-mini-more' }))).toContain('mais 2 agentes sem bancada')
+  await ui.unmount()
+})
+
+test('no QG as miniaturas são maiores que as de fora dele', async ($: any, on: any) => {
+  await bootFrota($, on, {}, { cenario: true })
+  await spawnAll($, [['e1', 'Explore']])
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  const width = /"width":(\d+)/.exec(JSON.stringify(await ui.find({ key: 'qg-mini-siri' })))?.[1]
+  expect(Number(width)).toBeGreaterThan(29) // 60% da altura do Claudin médio, o tamanho de fora do QG
+  await ui.unmount()
+})
+
+test('no QG em meditar as bancadas ficam vazias', async ($: any, on: any) => {
+  await bootFrota($, on, {}, { cenario: true })
+  await spawnAll($, [['e1', 'Explore']])
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  await ui.press({ key: 'tb' })
+  await ui.press({ key: 'cat-ajustes' })
+  await ui.press({ key: 'mode' })
+  expect(await qgCrew(ui)).toEqual(['siri'])
+  await ui.press({ key: 'mode' })
+  expect(await qgCrew(ui)).toEqual([])
+  await ui.unmount()
+})
+
 // ── QG: o Claudin anda DENTRO da faixa; o balão fica logo abaixo, com a seta para cima ───────
 test('com a faixa ligada o mascote fica dentro dela, e sem a faixa continua na linha de sempre', async ($: any, on: any) => {
   mock.clock(on, { now: NOV19 })

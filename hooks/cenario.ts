@@ -54,7 +54,8 @@ const SCREENS: [number, number, number, number][] = [
   [0.33, 0.38, 0.18, 0.2],
 ]
 
-export const stationCol = (i: number, cols: number): number => Math.max(0, Math.round((STATIONS[i] ?? 0) * cols) - 1)
+// Coluna da esquerda de uma miniatura de `cells` células, centrada na bancada.
+export const stationCol = (i: number, cols: number, cells = 2): number => Math.max(0, Math.round((STATIONS[i] ?? 0) * cols - cells / 2))
 
 // ── a luz do dia ──
 export type Sky = { dark: number; warm: boolean; lamps: boolean }
@@ -486,3 +487,30 @@ export function withOutline(svg: string): string {
     `<feMerge><feMergeNode in="sh"/><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`
   return svg.slice(0, open).replace(vb[0], box) + filter + `<g filter="url(#ol)">` + svg.slice(open, end) + '</g></svg>'
 }
+
+// Destaque de um agente na bancada: um brilho na cor da criatura em volta da silhueta, atrás dela. Pulsa enquanto
+// ela trabalha e fica parado e fraco enquanto espera. O viewBox ganha folga para o brilho não ser cortado (use uma
+// miniatura maior para compensar). Arte sem viewBox passa intacta.
+export function withHalo(svg: string, color: string, running: boolean): string {
+  const vb = /viewBox="(-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+)"/.exec(svg)
+  const open = svg.indexOf('>', svg.indexOf('<svg')) + 1
+  const end = svg.lastIndexOf('</svg>')
+  if (!vb || open <= 0 || end < open) return svg
+  const [x, y, w, h] = vb.slice(1).map(Number) as [number, number, number, number]
+  const pad = Math.max(w, h) * 0.1
+  const box = `viewBox="${x - pad} ${y - pad} ${w + pad * 2} ${h + pad * 2}"`
+  const r = (pad * 0.45).toFixed(2)
+  const filter =
+    `<defs><filter id="halo" x="-30%" y="-30%" width="160%" height="160%">` +
+    `<feMorphology in="SourceAlpha" operator="dilate" radius="${r}" result="d"/><feGaussianBlur in="d" stdDeviation="${r}" result="b"/>` +
+    `<feFlood flood-color="${color}"/><feComposite in2="b" operator="in"/>` +
+    `<feComponentTransfer><feFuncA type="linear" slope="2.2"/></feComponentTransfer></filter></defs>`
+  const pulse = running ? '<animate attributeName="opacity" values=".35;1;.35" dur="1.4s" repeatCount="indefinite"/>' : ''
+  const glow = `<use class="halo" href="#bicho" filter="url(#halo)" opacity="${running ? 1 : 0.4}" shape-rendering="auto">${pulse}</use>`
+  return svg.slice(0, open).replace(vb[0], box) + filter + glow + `<g id="bicho">${svg.slice(open, end)}</g></svg>`
+}
+
+// A placa de quem não coube nas bancadas.
+export const moreBadge = (n: number): string =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 12"><rect x=".5" y=".5" width="19" height="11" rx="5.5" fill="#120a04" opacity=".85"/>` +
+  `<text x="10" y="8.8" font-size="8" font-family="monospace" font-weight="700" text-anchor="middle" fill="#ffd27a">+${n}</text></svg>`

@@ -126,7 +126,7 @@ export async function draw($: any, e: any, next: any) {
   const miniBeside = sceneOn ? [] : miniRow
   const sceneMascot = sceneOn // o mascote anda dentro da faixa; o balão fica logo abaixo
   const qgNode = sceneOn
-    ? await faixaQg($, ui, { cols, size, w, sceneSprite, picked, miniSprites, miniPx, activeTimers, fleetRows, isWorking: !!e.props?.isWorking })
+    ? await faixaQg($, ui, { cols, size, w, sceneSprite, calm, miniSprites, activeTimers, fleetRows, isWorking: !!e.props?.isWorking })
     : null
 
   const root = (

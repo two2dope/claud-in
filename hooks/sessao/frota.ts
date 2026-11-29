@@ -3,7 +3,10 @@
 import { atom, read, update } from 'claude-code'
 
 import type { FleetRow } from '../../types'
+import { STATIONS } from '../cenario'
 import { clip, failSay, finish, liveCount, reconcile, revive, shouldSaySpawn, spawnSay, upsert } from '../frota'
+import { seatRows } from '../minis'
+import { readFleetMap } from './aparencia'
 import { speak } from './fala'
 
 const fleet = atom({ plugin: 'claudin', key: 'fleet' } as const, [] as FleetRow[])
@@ -14,7 +17,9 @@ const told = new Set<string>()
 let lastSpawnSayAt = -Infinity
 
 async function commitFleet($: any, fn: (rows: FleetRow[]) => FleetRow[]) {
-  await update($, fleet, (rows: FleetRow[]) => fn(rows))
+  const overrides = await readFleetMap($)
+  // Toda mudança na frota passa por aqui, então as bancadas do QG acompanham as linhas.
+  await update($, fleet, (rows: FleetRow[]) => seatRows(fn(rows), STATIONS.length, overrides))
   const rows = await read($, fleet)
   for (const r of rows) {
     if (r.state !== 'failed' || told.has(r.id)) continue

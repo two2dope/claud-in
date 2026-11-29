@@ -2,10 +2,11 @@
 // que abrem as abas.
 
 import type { FleetRow, Walk } from '../../types'
-import { composeQg, pct, pomodoroOf, SPOTS, stationCol, STATIONS, withOutline } from '../cenario'
+import { composeQg, moreBadge, pct, pomodoroOf, SPOTS, stationCol, STATIONS, withHalo, withOutline } from '../cenario'
 import { QG_ART } from '../cenario-arte'
 import { presetById } from '../contexto'
-import { pickMinis } from '../minis'
+import { shortType, clip } from '../frota'
+import { MINI_BASE } from '../minis-arte'
 import { SIZES } from '../sessao/aparencia'
 import { readCtxPreset } from '../sessao/contexto'
 import { openSpot } from '../sessao/menu'
@@ -13,7 +14,6 @@ import { MAX_X, SCENE_SPAN, SCENE_X0 } from '../sessao/passeio'
 import { readLightsOff, readNeonOn, readPanelInfo } from '../sessao/qg'
 import type { Timer } from '../sessao/tempo'
 import { readTurn } from '../sessao/turno'
-import { MINI_ROLE } from './pecas'
 
 // Pontos do QG, da esquerda para a direita. Cada um ganha uma coluna que vai do meio do caminho até o vizinho da
 // esquerda ao meio do caminho até o da direita (as colunas não se cruzam). Dentro dela o ícone é ancorado por
@@ -40,17 +40,22 @@ type Faixa = {
   size: (typeof SIZES)[number]
   w: Walk
   sceneSprite: any
-  picked: { shown: ReturnType<typeof pickMinis>['shown'] }
+  calm: boolean // meditar e cigarro: bancadas vazias
   miniSprites: Record<string, string>
-  miniPx: number
   activeTimers: Timer[]
   fleetRows: FleetRow[]
   isWorking: boolean
 }
 
-export async function faixaQg($: any, ui: any, { cols, size, w, sceneSprite, picked, miniSprites, miniPx, activeTimers, fleetRows, isWorking }: Faixa) {
+export async function faixaQg($: any, ui: any, { cols, size, w, sceneSprite, calm, miniSprites, activeTimers, fleetRows, isWorking }: Faixa) {
   const { Box, Button, Svg } = ui
-  const stationMinis = picked.shown.flatMap(x => Array.from({ length: Math.min(x.count, STATIONS.length) }, (_, n) => ({ kind: x.kind, n, role: MINI_ROLE[x.kind] ?? '' }))).slice(0, STATIONS.length)
+  // Um agente por bancada (a vaga e a criatura vêm da linha da frota); quem não coube vira +N.
+  const live = calm ? [] : fleetRows.filter(r => r.state === 'running' || r.state === 'waiting')
+  const crew = live.flatMap(r => (r.seat && miniSprites[r.seat.kind] ? [{ row: r, seat: r.seat }] : []))
+  const waitingOutside = live.length - crew.length
+  // Maiores que ao lado do mascote, para saltar do cenário; no painel estreito encolhem para não se cobrirem.
+  const benchPx = Math.min(Math.round(size.h * 0.85), Math.max(30, Math.round(cols * 0.85)))
+  const benchCells = Math.ceil(benchPx / 8)
   // Posição do Claudin na faixa (o passeio leva ele até o canto do que está fazendo). O sprite mede ~size.w/8
   // células; a conta centra ele no ponto e não deixa sair pelas bordas.
   const spriteCells = Math.ceil(size.w / 8)
@@ -75,11 +80,21 @@ export async function faixaQg($: any, ui: any, { cols, size, w, sceneSprite, pic
       <Box key="qg-claudin" position="absolute" bottom={0} left={sceneX}>
         {sceneSprite}
       </Box>
-      {stationMinis.map((mm, i) => (
-        <Box key={`qg-mini-${mm.kind}${mm.n ? `-${mm.n}` : ''}`} position="absolute" bottom={0} left={stationCol(i, cols)}>
-          <Svg source={withOutline(miniSprites[mm.kind] ?? '')} alt={`Agente: ${mm.role}`} width={miniPx} height={miniPx} />
+      {crew.map(({ row, seat }) => (
+        <Box key={`qg-mini-${seat.kind}`} position="absolute" bottom={0} left={stationCol(seat.bench, cols, benchCells)}>
+          <Svg
+            source={withHalo(withOutline(miniSprites[seat.kind]!), MINI_BASE[seat.kind], row.state === 'running')}
+            alt={`Agente ${shortType(row.type) || 'subagente'}${row.description ? `: ${clip(row.description, 40)}` : ''}${row.state === 'waiting' ? ' (esperando)' : ''}`}
+            width={benchPx}
+            height={benchPx}
+          />
         </Box>
       ))}
+      {waitingOutside > 0 ? (
+        <Box key="qg-mini-more" position="absolute" bottom={0} left={stationCol(STATIONS.length - 1, cols, benchCells) + benchCells}>
+          <Svg source={moreBadge(waitingOutside)} alt={`mais ${waitingOutside} agente${waitingOutside > 1 ? 's' : ''} sem bancada`} width={25} height={15} />
+        </Box>
+      ) : null}
       {/* Pontos do QG: o botão é o próprio ícone, numa camada só desenhada por último. Cada coluna tem âncoras de
           altura e largura zero no ponto marcado; o ícone fica numa caixa absoluta de 3 células presa à âncora
           (uma célula para a esquerda, para centrar o emoji), então não encolhe nem pula com a janela. */}

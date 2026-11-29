@@ -11,7 +11,9 @@ export type ColaView = { readable: boolean; groups: { plugin: string; titulo: st
 export type DreamView = { path: string; count: number; titles: string[] }
 export type CofreView = { hasHot: boolean; next: string | null; urgent: string[]; fios: string[]; notes: string[]; dream?: DreamView | null }
 export type FleetState = 'running' | 'waiting' | 'done' | 'failed'
-export type FleetRow = { id: string; type: string; description: string; model: string | null; state: FleetState; startedAt: number; seenAt: number; endedAt?: number; listed?: boolean; tools: number; lastTool: string | null }
+export type FleetRow = { id: string; type: string; description: string; model: string | null; state: FleetState; startedAt: number; seenAt: number; endedAt?: number; listed?: boolean; tools: number; lastTool: string | null; seat?: Seat }
+// Bancada do QG de um agente vivo; `typed` diz se a criatura foi escolhida já sabendo o tipo.
+export type Seat = { bench: number; kind: 'siri' | 'garca' | 'guaiamum' | 'aratu' | 'caranguejinho'; typed: boolean }
 
 declare module 'claude-code' {
   interface PluginState {
