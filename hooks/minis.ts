@@ -1,4 +1,4 @@
-import type { FleetRow } from '../types'
+import type { FleetRow, Seat } from '../types'
 
 // Miniaturas da frota: uma criatura do mangue por tipo de agente, no lugar de uma cor (a forma diferente
 // garante que a cor nunca seja o único sinal). Mapa aprovado: Explorar = siri, Planejar = garça,
@@ -59,4 +59,41 @@ export function pickMinis(rows: readonly FleetRow[], max = 2, overrides: Record<
     .slice(0, max)
     .map(([kind, g]) => ({ kind, count: g.count }))
   return { shown, extra: live.length - shown.reduce((n, s) => n + s.count, 0) }
+}
+
+// Ordem das criaturas de reserva: o caranguejinho ("outros") antes das que dizem um papel.
+const SPARE: MiniKind[] = ['caranguejinho', 'siri', 'garca', 'guaiamum', 'aratu']
+
+// No QG cada agente vivo tem bancada própria e uma criatura que os outros sentados não usam: a do tipo, ou uma
+// livre quando ela está ocupada. Quem já está sentado não muda de bancada nem de criatura; só quem se sentou sem
+// tipo se ajusta quando o tipo chega. Sem bancada livre, o agente espera (o mais antigo entra primeiro).
+export function seatRows(rows: readonly FleetRow[], benches: number, overrides: Record<string, string> = {}): FleetRow[] {
+  const seats = new Map<string, Seat>()
+  const taken = new Set<number>()
+  const used = new Set<MiniKind>()
+  const live = rows.filter(isLive).sort((a, b) => a.startedAt - b.startedAt)
+  const kindFor = (type: string): MiniKind => {
+    const want = miniKind(type, overrides)
+    return used.has(want) ? (SPARE.find(k => !used.has(k)) ?? want) : want
+  }
+  const sit = (id: string, seat: Seat) => {
+    seats.set(id, seat)
+    taken.add(seat.bench)
+    used.add(seat.kind)
+  }
+  const retype = (r: FleetRow) => !!r.seat && !r.seat.typed && !!r.type
+  for (const r of live) if (r.seat && !retype(r)) sit(r.id, r.seat)
+  for (const r of live) if (retype(r)) sit(r.id, { bench: r.seat!.bench, kind: kindFor(r.type), typed: true })
+  for (const r of live) {
+    if (r.seat) continue
+    let bench = 0
+    while (taken.has(bench)) bench++
+    if (bench >= benches) break
+    sit(r.id, { bench, kind: kindFor(r.type), typed: !!r.type })
+  }
+  return rows.map(r => {
+    const { seat: _old, ...rest } = r
+    const seat = seats.get(r.id)
+    return seat ? { ...rest, seat } : rest
+  })
 }

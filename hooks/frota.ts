@@ -82,7 +82,7 @@ export const SPAWN_SAY_MS = 2_000 // no máximo uma fala de subida a cada tanto,
 
 const short = (s: string, n = 38) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
-const span = (ms: number) => {
+export const span = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000))
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s`
 }

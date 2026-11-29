@@ -1561,7 +1561,7 @@ test('cada objeto do QG tem uma zona clicável que abre a aba do que ele represe
   mock.clock(on, { now: NOV19 })
   await bootFs($, on, { ...cofreFiles(), ...colaFiles() }, { USERPROFILE: 'C:/u' }, { cenario: true })
   const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
-  for (const id of ['cola', 'frota', 'cofre', 'agenda', 'servidor', 'tempo']) expect(await ui.find({ key: `spot-${id}` })).toBeDefined()
+  for (const id of ['cola', 'skin', 'cofre', 'agenda', 'servidor', 'tempo']) expect(await ui.find({ key: `spot-${id}` })).toBeDefined()
   await ui.press({ key: 'spot-agenda' })
   expect((await ui.find({ key: 'chip-prazos' }))?.props?.backgroundColor).toBe('#D97757')
   await ui.press({ key: 'spot-cofre' })
@@ -1574,12 +1574,11 @@ test('cada objeto do QG tem uma zona clicável que abre a aba do que ele represe
   await ui.unmount()
 })
 
-test('zona sem o que abrir só avisa: frota vazia e cofre desligado', async ($: any, on: any) => {
+test('zona sem o que abrir só avisa: cofre desligado; sem agentes não há ponto nas bancadas', async ($: any, on: any) => {
   mock.clock(on, { now: NOV19 })
   await bootFs($, on, {}, { USERPROFILE: 'C:/u' }, { cenario: true })
   const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
-  await ui.press({ key: 'spot-frota' })
-  expect(await ui.find({ type: 'Text', text: /Nenhum agente por aqui/ })).toBeDefined()
+  expect(await ui.find({ key: 'spot-bancada-0' })).toBeUndefined()
   await ui.press({ key: 'spot-cofre' })
   expect(await ui.find({ type: 'Text', text: /cofre não está ligado/ })).toBeDefined()
   expect(await ui.find({ key: 'cat-prazos' })).toBeUndefined() // a caixa não abriu
@@ -1640,6 +1639,214 @@ test('sem a faixa as miniaturas continuam ao lado do mascote', async ($: any, on
   const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
   expect(await ui.find({ key: 'mini-siri' })).toBeDefined()
   expect(await ui.find({ key: 'qg-mini-siri' })).toBeUndefined()
+  await ui.unmount()
+})
+
+const KINDS = ['siri', 'garca', 'guaiamum', 'aratu', 'caranguejinho']
+const qgCrew = async (ui: any) => {
+  const out: string[] = []
+  for (const k of KINDS) if (await ui.find({ key: `qg-mini-${k}` })) out.push(k)
+  return out
+}
+
+test('no QG cada agente tem a sua bancada: quatro tipos diferentes aparecem os quatro', async ($: any, on: any) => {
+  await bootFrota($, on, {}, { cenario: true })
+  await spawnAll($, [['e1', 'Explore'], ['p1', 'Plan'], ['g1', 'general-purpose'], ['r1', 'code-reviewer']])
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  expect(await qgCrew(ui)).toEqual(['siri', 'garca', 'guaiamum', 'aratu'])
+  expect(await ui.find({ key: 'qg-mini-more' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('no QG agentes do mesmo tipo viram criaturas diferentes, e o alt guarda o tipo', async ($: any, on: any) => {
+  await bootFrota($, on, {}, { cenario: true })
+  await spawnAll($, [['e1', 'Explore'], ['e2', 'Explore'], ['e3', 'Explore']])
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  expect(await qgCrew(ui)).toEqual(['siri', 'garca', 'caranguejinho'])
+  const segundo = JSON.stringify(await ui.find({ key: 'qg-mini-caranguejinho' }))
+  expect(segundo).toContain('Agente Explore: e2')
+  expect(segundo).toContain('halo')
+  await ui.unmount()
+})
+
+test('no QG quem não cabe nas quatro bancadas vira +N', async ($: any, on: any) => {
+  await bootFrota($, on, {}, { cenario: true })
+  await spawnAll($, ['a', 'b', 'c', 'd', 'e', 'f'].map(id => [id, 'Explore'] as [string, string]))
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  expect(await qgCrew(ui)).toHaveLength(4)
+  expect(JSON.stringify(await ui.find({ key: 'qg-mini-more' }))).toContain('mais 2 agentes sem bancada')
+  await ui.unmount()
+})
+
+test('no QG as miniaturas são maiores que as de fora dele', async ($: any, on: any) => {
+  await bootFrota($, on, {}, { cenario: true })
+  await spawnAll($, [['e1', 'Explore']])
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  const width = /"width":(\d+)/.exec(JSON.stringify(await ui.find({ key: 'qg-mini-siri' })))?.[1]
+  expect(Number(width)).toBeGreaterThan(29) // 60% da altura do Claudin médio, o tamanho de fora do QG
+  await ui.unmount()
+})
+
+test('no QG em meditar as bancadas ficam vazias', async ($: any, on: any) => {
+  await bootFrota($, on, {}, { cenario: true })
+  await spawnAll($, [['e1', 'Explore']])
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  await ui.press({ key: 'tb' })
+  await ui.press({ key: 'cat-ajustes' })
+  await ui.press({ key: 'mode' })
+  expect(await qgCrew(ui)).toEqual(['siri'])
+  await ui.press({ key: 'mode' })
+  expect(await qgCrew(ui)).toEqual([])
+  await ui.unmount()
+})
+
+test('o caranguejo da porta troca a skin, diz o nome e não abre o menu', async ($: any, on: any) => {
+  mock.clock(on, { now: NOV19 })
+  await bootFs($, on, {}, { USERPROFILE: 'C:/u' }, { cenario: true })
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  expect(JSON.stringify(await ui.find({ key: 'qg-claudin' }))).not.toContain(MARE.base)
+  await ui.press({ key: 'spot-skin' })
+  expect(await ui.find({ type: 'Text', text: /Skin: maré\./ })).toBeDefined()
+  expect(JSON.stringify(await ui.find({ key: 'qg-claudin' }))).toContain(MARE.base)
+  expect(await ui.find({ key: 'cat-prazos' })).toBeUndefined()
+  await ui.press({ key: 'spot-skin' })
+  expect(await ui.find({ type: 'Text', text: /Skin: malungo\./ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('clicar num agente na bancada abre a frota, e o segundo clique fecha', async ($: any, on: any) => {
+  await bootFrota($, on, {}, { cenario: true })
+  await spawnAll($, [['e1', 'Explore']])
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  expect(await ui.find({ key: 'spot-bancada-1' })).toBeUndefined() // bancada vazia não tem ponto
+  await ui.press({ key: 'spot-bancada-0' })
+  expect((await ui.find({ key: 'chip-frota' }))?.props?.backgroundColor).toBe('#D97757')
+  await ui.press({ key: 'spot-bancada-0' })
+  expect(await ui.find({ key: 'chip-frota' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('com a frota aberta, clicar em outro agente não fecha; só o mesmo agente de novo', async ($: any, on: any) => {
+  await bootFrota($, on, {}, { cenario: true })
+  await spawnAll($, [['e1', 'Explore'], ['p1', 'Plan']])
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  const aberta = async () => (await ui.find({ key: 'chip-frota' }))?.props?.backgroundColor === '#D97757'
+  await ui.press({ key: 'spot-bancada-0' })
+  expect(await aberta()).toBe(true)
+  await ui.press({ key: 'spot-bancada-1' })
+  expect(await aberta()).toBe(true)
+  await ui.press({ key: 'spot-bancada-1' })
+  expect(await ui.find({ key: 'chip-frota' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('com a aba Frota aberta pela caixa, o clique num agente a mantém aberta', async ($: any, on: any) => {
+  await bootFrota($, on, {}, { cenario: true })
+  await spawnAll($, [['e1', 'Explore']])
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  await ui.press({ key: 'tb' })
+  await ui.press({ key: 'cat-frota' })
+  await ui.press({ key: 'spot-bancada-0' })
+  expect((await ui.find({ key: 'chip-frota' }))?.props?.backgroundColor).toBe('#D97757')
+  await ui.unmount()
+})
+
+test('a bancada ocupada perto do cofre divide a coluna sem tirar os outros pontos', async ($: any, on: any) => {
+  await bootFrota($, on, {}, { cenario: true })
+  await spawnAll($, [['e1', 'Explore'], ['p1', 'Plan'], ['g1', 'general-purpose']])
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  const coluna = JSON.stringify(await ui.find({ key: 'qg-col-luz' }))
+  for (const id of ['spot-luz', 'spot-cofre', 'spot-bancada-2']) expect(coluna).toContain(id)
+  await ui.unmount()
+})
+
+// ── o botão de falha fica no balão até o fim do turno ──────────────────────────
+const failing = async ($: any, on: any) => {
+  mock.clock(on, { now: 900_000 })
+  ids(on)
+  on('prompt.submit', () => ({ text: 'oi' }))
+  on('tool.call', (_: any, e: any) => (e.tool === 'Bash' ? { result: 'boom', isError: true } : { result: {} }))
+  let filled = ''
+  on('prompt.fill', (_: any, e: any) => {
+    filled = e.text
+    return { isFilled: true }
+  })
+  return () => filled
+}
+const actLabel = async (ui: any) => (await ui.find({ key: 'act' }))?.props?.label
+
+test('depois de uma falha, o botão investigar continua mesmo com outras ferramentas rodando', async ($: any, on: any) => {
+  const filled = await failing($, on)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  await $.tool.call({ tool: 'Read', file_path: 'x.ts' })
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
+  expect(await ui.find({ type: 'Text', text: /Lendo x\.ts/ })).toBeDefined()
+  expect(await actLabel(ui)).toBe('investigar')
+  await ui.press({ key: 'act' })
+  expect(filled()).toContain('npm test')
+  await ui.unmount()
+})
+
+test('apertado o botão, a próxima ferramenta não o traz de volta', async ($: any, on: any) => {
+  await failing($, on)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
+  await ui.press({ key: 'act' })
+  await $.tool.call({ tool: 'Read', file_path: 'x.ts' })
+  expect(await ui.find({ key: 'act' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('um pedido novo solta o botão da falha anterior', async ($: any, on: any) => {
+  await failing($, on)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  await $.prompt.submit({ text: 'oi' })
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
+  expect(await ui.find({ key: 'act' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('no fim do turno o resumo manda no botão', async ($: any, on: any) => {
+  await failing($, on)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  await $.turn.complete({ answer: '', reason: 'aborted', durationMs: 1, isAborted: true, turnId: 'main' })
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
+  expect(await ui.find({ type: 'Text', text: /Interrompido/ })).toBeDefined()
+  expect(await ui.find({ key: 'act' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a falha de um subagente também fica no botão enquanto o turno segue', async ($: any, on: any) => {
+  await failing($, on)
+  await $.agent.spawn(SPAWN('mapear hooks'))
+  await $.turn.complete(DONE('a1', 'error'))
+  await $.tool.call({ tool: 'Read', file_path: 'x.ts' })
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
+  expect(await actLabel(ui)).toBe('investigar')
+  await ui.unmount()
+})
+
+// ── o resumo do turno diz quanto durou ──────────────────────────────────────────
+for (const [ms, frase] of [[130_000, 'Pronto em 2m10s. Nada a reportar.'], [45_000, 'Pronto em 45s. Nada a reportar.'], [9_000, 'Pronto. Nada a reportar.']] as const) {
+  test(`um turno de ${ms / 1000} s resume com "${frase}"`, async ($: any, on: any) => {
+    mock.clock(on, { now: 950_000 })
+    ids(on)
+    await $.turn.complete({ answer: '', reason: 'answer', durationMs: ms, isAborted: false, turnId: 'main' })
+    const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
+    expect((await ui.find({ type: 'Text', text: /Pronto/ }))?.text).toBe(frase)
+    await ui.unmount()
+  })
+}
+
+test('com o que contar, a duração vem antes dos dois pontos', async ($: any, on: any) => {
+  mock.clock(on, { now: 960_000 })
+  ids(on)
+  on('prompt.submit', () => ({ text: 'oi' }))
+  await $.prompt.submit({ text: 'oi' })
+  await $.agent.spawn(SPAWN('1'))
+  await $.turn.complete({ answer: '', reason: 'answer', durationMs: 61_000, isAborted: false, turnId: 'main' })
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
+  expect(await ui.find({ type: 'Text', text: /Pronto em 1m01s: 1 agente\./ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -1801,6 +2008,36 @@ test('a placa de madeira abre o Sobre, com a versão e os links do projeto', asy
   await ui.unmount()
 })
 
+test('o Sobre leva também ao Brainiact, o irmão no Antigravity', async ($: any, on: any) => {
+  mock.clock(on, { now: NOV19 })
+  await bootFs($, on, {}, { USERPROFILE: 'C:/u' }, { cenario: true })
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  await ui.press({ key: 'spot-sobre' })
+  await ui.press({ key: 'next' })
+  const link = JSON.stringify(await ui.find({ key: 'sb-bra' }))
+  expect(link).toContain('https://github.com/two2dope/brainiact')
+  expect(link).toContain('Brainiact')
+  await ui.unmount()
+})
+
+test('depois de ir ao relógio, o Claudin para ao lado da porta, sem cobrir o caranguejo', async ($: any, on: any) => {
+  const clock = mock.clock(on, { now: NOV19 })
+  await bootFs($, on, {}, { USERPROFILE: 'C:/u' }, { cenario: true })
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  await ui.press({ key: 'spot-tempo' })
+  await clock.advance(15_000)
+  expect(await claudinLeft(ui)).toBeGreaterThanOrEqual(86) // a porta fica na coluna 84 de 100
+  await ui.unmount()
+})
+
+test('no QG o caranguejinho brilha na cor viva', async ($: any, on: any) => {
+  await bootFrota($, on, {}, { cenario: true })
+  await spawnAll($, [['e1', 'Explore'], ['e2', 'Explore']])
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  expect(JSON.stringify(await ui.find({ key: 'qg-mini-caranguejinho' }))).toContain('#35e6ff')
+  await ui.unmount()
+})
+
 test('o tamanho cresceu: médio é o antigo grande e o grande passou dele', async ($: any, on: any) => {
   mock.clock(on, { now: NOV19 })
   await bootFs($, on, {}, { USERPROFILE: 'C:/u' })
@@ -1894,13 +2131,13 @@ test('clicar num objeto do QG leva o Claudin andando até ele, passo a passo', a
   expect(end).toBeGreaterThan(60) // o relógio fica perto da borda direita (100 colunas)
 })
 
-test('a porta da direita abre a frota e o raio do servidor brilha sem LEDs na gaveta de baixo', async ($: any, on: any) => {
+test('o caranguejo da porta divide a coluna com o relógio e o raio do servidor brilha sem LEDs na gaveta de baixo', async ($: any, on: any) => {
   mock.clock(on, { now: NOV19 })
   await bootFs($, on, {}, { USERPROFILE: 'C:/u' }, { cenario: true })
   const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
-  expect(await ui.find({ key: 'spot-frota' })).toBeDefined()
+  expect(await ui.find({ key: 'spot-skin' })).toBeDefined()
   expect(await ui.find({ key: 'qg-col-tempo' })).toBeDefined() // relógio e porta dividem a coluna
-  expect(JSON.stringify(await ui.find({ key: 'qg-col-tempo' }))).toContain('spot-frota')
+  expect(JSON.stringify(await ui.find({ key: 'qg-col-tempo' }))).toContain('spot-skin')
   expect(await qg(ui)).toContain('href=\\"#i-servidor\\"')
   await ui.unmount()
 })

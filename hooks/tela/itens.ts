@@ -273,6 +273,7 @@ function sobreItems(): Item[] {
     { key: 'sb-hero', label: 'página do projeto (README)', href: `${REPO_URL}#readme`, onPress: () => {} },
     { key: 'sb-rel', label: 'novidades (releases)', href: `${REPO_URL}/releases`, onPress: () => {} },
     { key: 'sb-leg', label: 'legends-claude, o projeto irmão', href: 'https://github.com/leolegends/legends-claude', onPress: () => {} },
+    { key: 'sb-bra', label: 'Brainiact, o irmão no Antigravity', href: 'https://github.com/two2dope/brainiact', onPress: () => {} },
   ]
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { MINI_KINDS, miniKind, parseFleetMap, pickMinis } from './minis'
+import { MINI_KINDS, miniKind, parseFleetMap, pickMinis, seatRows } from './minis'
 import type { FleetRow } from '../types'
 
 const row = (id: string, type: string, over: Partial<FleetRow> = {}): FleetRow => ({
@@ -85,5 +85,47 @@ describe('pickMinis', () => {
   test('o mapa do usuário muda o agrupamento', () => {
     const r = pickMinis([row('a', 'Explore')], 2, { explore: 'aratu' })
     expect(r.shown).toEqual([{ kind: 'aratu', count: 1 }])
+  })
+})
+
+describe('seatRows: uma bancada por agente no QG', () => {
+  const seats = (rows: FleetRow[]) => rows.map(r => (r.seat ? `${r.id}:${r.seat.bench}:${r.seat.kind}` : `${r.id}:-`))
+
+  test('quatro tipos diferentes ocupam as quatro bancadas, cada um com a criatura do tipo', () => {
+    const out = seatRows([row('e', 'Explore'), row('p', 'Plan'), row('g', 'general-purpose'), row('r', 'code-reviewer')], 4)
+    expect(seats(out)).toEqual(['e:0:siri', 'p:1:garca', 'g:2:guaiamum', 'r:3:aratu'])
+  })
+
+  test('tipos iguais não repetem o boneco: o mais antigo fica com a criatura do tipo', () => {
+    const out = seatRows([row('b', 'Explore', { startedAt: 2000 }), row('a', 'Explore', { startedAt: 1000 }), row('c', 'Explore', { startedAt: 3000 })], 4)
+    expect(seats(out)).toEqual(['b:1:caranguejinho', 'a:0:siri', 'c:2:garca'])
+  })
+
+  test('quem sai libera a bancada e os outros não mudam de lugar nem de criatura', () => {
+    const cheio = seatRows([row('a', 'Explore'), row('b', 'Explore'), row('c', 'Plan')], 4)
+    const depois = seatRows(cheio.map(r => (r.id === 'a' ? { ...r, state: 'done' as const } : r)), 4)
+    expect(depois[0]!.seat).toBeUndefined()
+    expect(depois[1]!.seat).toEqual(cheio[1]!.seat)
+    expect(depois[2]!.seat).toEqual(cheio[2]!.seat)
+  })
+
+  test('o quinto agente espera de fora e entra na bancada que vagar', () => {
+    const cinco = ['a', 'b', 'c', 'd', 'e'].map((id, i) => row(id, 'Explore', { startedAt: 1000 + i }))
+    const cheio = seatRows(cinco, 4)
+    expect(cheio[4]!.seat).toBeUndefined()
+    const depois = seatRows(cheio.map(r => (r.id === 'b' ? { ...r, state: 'failed' as const } : r)), 4)
+    expect(depois[4]!.seat?.bench).toBe(1)
+    expect(new Set(depois.flatMap(r => (r.seat ? [r.seat.kind] : []))).size).toBe(4)
+  })
+
+  test('linha sem tipo ganha a criatura certa quando o tipo chega, sem trocar de bancada', () => {
+    const antes = seatRows([row('a', 'Plan'), row('x', '', { startedAt: 2000 })], 4)
+    expect(antes[1]!.seat?.kind).toBe('caranguejinho')
+    const depois = seatRows(antes.map(r => (r.id === 'x' ? { ...r, type: 'Explore' } : r)), 4)
+    expect(depois[1]!.seat).toEqual({ bench: 1, kind: 'siri', typed: true })
+  })
+
+  test('o mapa do usuário escolhe a criatura preferida', () => {
+    expect(seatRows([row('a', 'Explore')], 4, { explore: 'aratu' })[0]!.seat?.kind).toBe('aratu')
   })
 })

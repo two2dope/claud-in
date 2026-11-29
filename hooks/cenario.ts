@@ -10,7 +10,7 @@ export const QG_LIMIT = 131072 // caracteres que o Svg do mod aceita
 
 // Ponto do QG: o retângulo do objeto na imagem (fração da largura e da altura), a aba que abre, o ícone que é o botão
 // e o centro onde ele fica (cx, cy). `always` deixa o ícone aceso; os outros ficam apagados até o ponteiro passar.
-export type Spot = { id: 'sobre' | 'cola' | 'ajustes' | 'prompts' | 'luz' | 'neon' | 'frota' | 'cofre' | 'agenda' | 'tempo' | 'servidor'; tab: string; label: string; name: string; pin: string; cx: number; cy: number; always?: boolean; size?: number; tag?: [number, number]; x0: number; y0: number; x1: number; y1: number }
+export type Spot = { id: 'sobre' | 'cola' | 'ajustes' | 'prompts' | 'luz' | 'neon' | 'skin' | 'cofre' | 'agenda' | 'tempo' | 'servidor'; tab: string; label: string; name: string; pin: string; cx: number; cy: number; always?: boolean; size?: number; tag?: [number, number]; x0: number; y0: number; x1: number; y1: number }
 
 export const SPOTS: Spot[] = [
   { id: 'sobre', tab: 'sobre', label: 'Placa de madeira: sobre o Claudin', name: 'Sobre', pin: 'ℹ️', cx: 0.124, cy: 0.39, x0: 0.1, y0: 0.12, x1: 0.158, y1: 0.62 },
@@ -23,8 +23,14 @@ export const SPOTS: Spot[] = [
   { id: 'agenda', tab: 'prazos', label: 'Calendário: a Agenda', name: 'Agenda', pin: '📅', cx: 0.689, cy: 0.424, x0: 0.6285, y0: 0.318, x1: 0.705, y1: 0.576 },
   { id: 'servidor', tab: 'acoes', label: 'Servidor: ações e janela de contexto', name: 'Ações', pin: '⚡', cx: 0.776, cy: 0.81, size: 7.5, x0: 0.725, y0: 0.252, x1: 0.797, y1: 0.935 },
   { id: 'tempo', tab: 'tempo', label: 'Relógio: o pomodoro', name: 'Tempo', pin: '⏱', cx: 0.841, cy: 0.207, x0: 0.818, y0: 0.103, x1: 0.866, y1: 0.31 },
-  { id: 'frota', tab: 'frota', label: 'Porta da direita: a frota de agentes', name: 'Frota', pin: '🦀', cx: 0.845, cy: 0.572, always: true, x0: 0.818, y0: 0.42, x1: 0.872, y1: 0.93 },
+  { id: 'skin', tab: '', label: 'Caranguejo da porta: troca a skin do Claudin', name: 'Skin', pin: '🦀', cx: 0.845, cy: 0.572, always: true, x0: 0.818, y0: 0.42, x1: 0.872, y1: 0.93 },
 ]
+
+// Onde o Claudin pode parar: perto do caranguejo da porta ele passa para a direita, para não cobrir o botão.
+export const standAt = (cx: number): number => {
+  const door = SPOTS.find(s => s.id === 'skin')!.cx
+  return Math.abs(cx - door) < 0.065 ? door + 0.07 : cx
+}
 
 // Porcentagens CSS de uma zona, para o desktop pôr o retângulo clicável sobre o objeto.
 // Inteiro: o motor só aceita porcentagem inteira ("12%"), e 1% da faixa é menos de um objeto.
@@ -32,6 +38,10 @@ export const pct = (f: number): string => `${Math.round(Math.max(0, Math.min(1, 
 
 // As quatro bancadas, onde as miniaturas da frota ficam em pé (fração da largura).
 export const STATIONS = [0.378, 0.467, 0.563, 0.658]
+// Um ponto por bancada, no corpo da miniatura: só existe com um agente sentado nela e abre a aba da frota.
+export const BENCH_SPOTS = STATIONS.map((cx, i) => ({ id: `bancada-${i}`, tab: 'frota', cx, cy: 0.82 }))
+// O que um botão do QG precisa saber para se posicionar.
+export type Hotspot = { id: string; cx: number; cy: number }
 // Linha do chão onde as miniaturas pisam (fração da altura).
 export const FLOOR_Y = 0.92
 
@@ -54,7 +64,8 @@ const SCREENS: [number, number, number, number][] = [
   [0.33, 0.38, 0.18, 0.2],
 ]
 
-export const stationCol = (i: number, cols: number): number => Math.max(0, Math.round((STATIONS[i] ?? 0) * cols) - 1)
+// Coluna da esquerda de uma miniatura de `cells` células, centrada na bancada.
+export const stationCol = (i: number, cols: number, cells = 2): number => Math.max(0, Math.round((STATIONS[i] ?? 0) * cols - cells / 2))
 
 // ── a luz do dia ──
 export type Sky = { dark: number; warm: boolean; lamps: boolean }
@@ -390,7 +401,7 @@ export function neonSvg(w = 360, h = 76): string {
 // marcado de cada ponto (ou `size`). O relógio não tem ícone: ele é o próprio.
 export const ICON_UNITS = 9
 // Arte de cada ponto (o mesmo desenho das fichas da caixa de ferramentas).
-export const SPOT_ART: Record<Spot['id'], string> = { sobre: 'sobre', cola: 'cola', ajustes: 'ajustes', prompts: 'prompts', luz: 'lua', neon: 'neon', frota: 'frota', cofre: 'cofre', agenda: 'prazos', tempo: '', servidor: 'acoes' }
+export const SPOT_ART: Record<Spot['id'], string> = { sobre: 'sobre', cola: 'cola', ajustes: 'ajustes', prompts: 'prompts', luz: 'lua', neon: 'neon', skin: 'frota', cofre: 'cofre', agenda: 'prazos', tempo: '', servidor: 'acoes' }
 // Brilho atrás do ícone: uma cópia borrada e pulsando. O raio do servidor brilha sempre (ligado); a lua do quadro,
 // só com a luz apagada.
 const glowing = (id: Spot['id'], lightsOff: boolean) => id === 'servidor' || (id === 'luz' && lightsOff)
@@ -486,3 +497,34 @@ export function withOutline(svg: string): string {
     `<feMerge><feMergeNode in="sh"/><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`
   return svg.slice(0, open).replace(vb[0], box) + filter + `<g filter="url(#ol)">` + svg.slice(open, end) + '</g></svg>'
 }
+
+// Lado da miniatura na bancada, em px: até 85% da altura do Claudin e nunca tão alta que cubra o monitor de baixo
+// (a faixa cresce com as colunas do painel).
+export const benchSize = (claudinH: number, cols: number): number => Math.max(22, Math.min(Math.round(claudinH * 0.85), Math.floor(cols * 0.65)))
+
+// Destaque de um agente na bancada: um brilho na cor da criatura em volta da silhueta, atrás dela. Pulsa enquanto
+// ela trabalha e fica parado e fraco enquanto espera. O viewBox ganha folga para o brilho não ser cortado (use uma
+// miniatura maior para compensar). Arte sem viewBox passa intacta.
+export function withHalo(svg: string, color: string, running: boolean): string {
+  const vb = /viewBox="(-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+)"/.exec(svg)
+  const open = svg.indexOf('>', svg.indexOf('<svg')) + 1
+  const end = svg.lastIndexOf('</svg>')
+  if (!vb || open <= 0 || end < open) return svg
+  const [x, y, w, h] = vb.slice(1).map(Number) as [number, number, number, number]
+  const pad = Math.max(w, h) * 0.1
+  const box = `viewBox="${x - pad} ${y - pad} ${w + pad * 2} ${h + pad * 2}"`
+  const r = (pad * 0.45).toFixed(2)
+  const filter =
+    `<defs><filter id="halo" x="-30%" y="-30%" width="160%" height="160%">` +
+    `<feMorphology in="SourceAlpha" operator="dilate" radius="${r}" result="d"/><feGaussianBlur in="d" stdDeviation="${r}" result="b"/>` +
+    `<feFlood flood-color="${color}"/><feComposite in2="b" operator="in"/>` +
+    `<feComponentTransfer><feFuncA type="linear" slope="2.2"/></feComponentTransfer></filter></defs>`
+  const pulse = running ? '<animate attributeName="opacity" values=".35;1;.35" dur="1.4s" repeatCount="indefinite"/>' : ''
+  const glow = `<use class="halo" href="#bicho" filter="url(#halo)" opacity="${running ? 1 : 0.4}" shape-rendering="auto">${pulse}</use>`
+  return svg.slice(0, open).replace(vb[0], box) + filter + glow + `<g id="bicho">${svg.slice(open, end)}</g></svg>`
+}
+
+// A placa de quem não coube nas bancadas.
+export const moreBadge = (n: number): string =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 12"><rect x=".5" y=".5" width="19" height="11" rx="5.5" fill="#120a04" opacity=".85"/>` +
+  `<text x="10" y="8.8" font-size="8" font-family="monospace" font-weight="700" text-anchor="middle" fill="#ffd27a">+${n}</text></svg>`

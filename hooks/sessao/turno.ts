@@ -4,10 +4,10 @@ import { atom, read, update } from 'claude-code'
 
 import type { Action, Mood, Say, TurnStats } from '../../types'
 import { contextLevel, contextWarn, presetById } from '../contexto'
-import { liveCount } from '../frota'
+import { liveCount, span } from '../frota'
 import { base, short } from '../texto'
 import { loadContext, readCtxLevel, readCtxPreset, updateCtxLevel } from './contexto'
-import { readSay, speak, updateSay } from './fala'
+import { pinAction, readSay, speak, updateSay } from './fala'
 import { readFleet } from './frota'
 
 const lastCmd = atom({ plugin: 'claudin', key: 'lastCmd' } as const, '')
@@ -17,6 +17,7 @@ const turn = atom({ plugin: 'claudin', key: 'turn' } as const, { files: [], cmds
 // Comandos que merecem um aviso antes de rodar. Lista curta; não substitui as permissões do app.
 const RISKY = /\brm\s+(-[a-z]*r|-[a-z]*f)|git\s+push\b.*(--force|\s-f\b)|git\s+reset\s+--hard|git\s+clean\s+-[a-z]*f|drop\s+(table|database)|remove-item\b.*-recurse|\bdel\s+\/[sq]|\bformat\s+[a-z]:|mkfs|:\(\)\s*\{/i
 const SLOW_MS = 30000
+const SHOW_TOOK_MS = 10_000
 
 // Volta a ficar parado depois de um tempo sem novidade. Com agente vivo, espera mais um intervalo:
 // o Claudin só descansa quando a frota esvazia.
@@ -42,7 +43,9 @@ export async function sayTurnEnd($: any, e: any) {
     st.errors ? `${st.errors} falha${st.errors > 1 ? 's' : ''}` : '',
     st.agents ? `${st.agents} agente${st.agents > 1 ? 's' : ''}` : '',
   ].filter(Boolean)
-  const summary = parts.length ? `Pronto: ${parts.join(', ')}.` : 'Pronto. Nada a reportar.'
+  // Turno curto não precisa de cronômetro.
+  const done = e.durationMs >= SHOW_TOOK_MS ? `Pronto em ${span(e.durationMs)}` : 'Pronto'
+  const summary = parts.length ? `${done}: ${parts.join(', ')}.` : `${done}. Nada a reportar.`
   // Janela de contexto: avisa uma vez ao subir de nível; descer (depois de /compact ou /clear) rearma.
   const pct = await loadContext($)
   const levels = presetById(await readCtxPreset($)).levels
@@ -55,6 +58,7 @@ export async function sayTurnEnd($: any, e: any) {
       : st.files.length > 0
         ? { label: 'rodar testes', text: 'Rode os testes do projeto e me diga o resultado.' }
         : null
+  await pinAction($, null) // o turno acabou: daqui em diante manda o botão do resumo
   await speak(
     $,
     ok ? (st.errors ? 'err' : warn?.mood === 'alert' ? 'alert' : 'ok') : 'err',
@@ -78,6 +82,7 @@ export function readTurn($: any) {
 }
 
 export async function resetTurn($: any) {
+  await pinAction($, null)
   await update($, turn, () => ({ files: [], cmds: 0, errors: 0, agents: 0 }))
 }
 
@@ -128,10 +133,12 @@ export async function afterTool($: any, e: any, ran: any, target: string) {
   try {
     if (ran && (ran.isError === true || ran.deny !== undefined)) {
       await update($, turn, (s: TurnStats) => ({ ...s, errors: s.errors + 1 }))
-      await speak($, 'err', `Falhou: ${t === 'Bash' ? short(e.command, 28) : `${t} ${target}`}. Quer que eu investigue?`, {
+      const act = {
         label: 'investigar',
         text: `Investigue por que falhou: ${t === 'Bash' ? e.command : `${t} em ${e.file_path ?? ''}`}. Explique a causa e proponha o próximo passo.`,
-      })
+      }
+      await pinAction($, act)
+      await speak($, 'err', `Falhou: ${t === 'Bash' ? short(e.command, 28) : `${t} ${target}`}. Quer que eu investigue?`, act)
     }
   } catch {
     // idem

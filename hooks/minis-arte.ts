@@ -12,6 +12,9 @@ export const MINI_BASE: Record<MiniKind, string> = {
   caranguejinho: '#8f9bad',
 }
 
+// Cor do brilho nas bancadas do QG: a da criatura, menos a do caranguejinho, cujo cinza some no fundo claro.
+export const MINI_GLOW: Record<MiniKind, string> = { ...MINI_BASE, caranguejinho: '#35e6ff' }
+
 const BICO = '#f2c14e'
 const EYE = '#f5f4ed'
 
@@ -109,6 +112,7 @@ export function miniSvg(kind: MiniKind): string {
   map.forEach((row, y) => {
     for (let x = 0; x < row.length; x++) if (row[x] === 'w' || row[x] === 'k') corpo += px(x, y, 1, 1, pal.base)
   })
+  // As silhuetas mais baixas descem até o chão da caixa, para não flutuar nem subir sobre os monitores do QG.
   const bob = `<animateTransform attributeName="transform" type="translate" values="0 0;0 -.4;0 0" dur="${BALANCO[kind]}s" repeatCount="indefinite"/>`
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" shape-rendering="crispEdges"><g>${corpo}${rim(grid, pal)}${detalhe}${olhos}${bob}</g></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" shape-rendering="crispEdges"><g transform="translate(0 ${12 - map.length})"><g>${corpo}${rim(grid, pal)}${detalhe}${olhos}${bob}</g></g></svg>`
 }

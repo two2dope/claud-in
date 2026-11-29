@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { QG_ART } from './cenario-arte'
-import { LEVEL_COLORS, toneOf, NEON_DESK, QG_LIMIT, iconsSvg, MONITORS, ambientSvg, fleetPulse, neonSvg, SPOTS, kTokens, modelShort, panelSvg, STATIONS, composeQg, pct, pomodoroOf, skyAt, stationCol, withOutline } from './cenario'
+import { LEVEL_COLORS, toneOf, NEON_DESK, QG_LIMIT, iconsSvg, MONITORS, ambientSvg, fleetPulse, neonSvg, SPOTS, kTokens, modelShort, panelSvg, STATIONS, composeQg, pct, pomodoroOf, skyAt, stationCol, withHalo, withOutline, moreBadge, BENCH_SPOTS, benchSize, DISPLAY_LOW, standAt } from './cenario'
 
 const HORA = (h: number, m = 0) => h * 60 + m
 
@@ -23,7 +23,7 @@ describe('QG: a arte', () => {
 
 describe('QG: pontos clicáveis e bancadas', () => {
   test('onze pontos, cada um com a aba que abre, dentro da imagem', () => {
-    expect(SPOTS.map(s => [s.id, s.tab])).toEqual([['sobre', 'sobre'], ['ajustes', 'ajustes'], ['cola', 'comandos'], ['neon', ''], ['luz', ''], ['cofre', 'cofre'], ['prompts', 'prompts'], ['agenda', 'prazos'], ['servidor', 'acoes'], ['tempo', 'tempo'], ['frota', 'frota']])
+    expect(SPOTS.map(s => [s.id, s.tab])).toEqual([['sobre', 'sobre'], ['ajustes', 'ajustes'], ['cola', 'comandos'], ['neon', ''], ['luz', ''], ['cofre', 'cofre'], ['prompts', 'prompts'], ['agenda', 'prazos'], ['servidor', 'acoes'], ['tempo', 'tempo'], ['skin', '']])
     for (const s of SPOTS) {
       expect(s.x0).toBeGreaterThanOrEqual(0)
       expect(s.x1).toBeLessThanOrEqual(1)
@@ -339,5 +339,79 @@ describe('QG 0.8.0: ícones próprios dentro da faixa', () => {
     expect(tudo.length).toBeLessThanOrEqual(QG_LIMIT)
     expect(tudo).toContain('class="icones"')
     expect(tudo).toContain('class="vida"')
+  })
+})
+
+describe('QG: destaque dos agentes na bancada', () => {
+  test('cada bancada é um ponto que abre a frota, no lugar onde a miniatura fica', () => {
+    expect(BENCH_SPOTS.map(s => [s.id, s.tab, s.cx])).toEqual(STATIONS.map((cx, i) => [`bancada-${i}`, 'frota', cx]))
+  })
+
+  const mini = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><g id="corpo"/></svg>'
+
+  test('o halo na cor da criatura fica atrás dela e pulsa enquanto ela trabalha', () => {
+    const out = withHalo(mini, '#5b8def', true)
+    expect(out).toContain('class="halo"')
+    expect(out).toContain('#5b8def')
+    expect(out).toContain('repeatCount="indefinite"')
+    expect(out.indexOf('class="halo"')).toBeLessThan(out.indexOf('id="corpo"'))
+  })
+
+  test('esperando, o halo fica parado', () => {
+    const out = withHalo(mini, '#5b8def', false)
+    expect(out).toContain('class="halo"')
+    expect(out).not.toContain('<animate')
+  })
+
+  test('fica fora do contorno', () => {
+    const out = withHalo(withOutline(mini), '#5b8def', true)
+    expect(out.indexOf('class="halo"')).toBeLessThan(out.indexOf('filter="url(#ol)"'))
+  })
+
+  test('o clarão segue a silhueta e ganha folga no viewBox para não ser cortado', () => {
+    const out = withHalo(mini, '#5b8def', true)
+    expect(out).toContain('href="#bicho"')
+    expect(out).toContain('<g id="bicho"><g id="corpo"/></g>')
+    expect(out).toContain('operator="dilate"')
+    const [x, y, w, h] = /viewBox="([^"]+)"/.exec(out)![1]!.split(' ').map(Number) as [number, number, number, number]
+    expect(x).toBeLessThan(0)
+    expect(y).toBeLessThan(0)
+    expect(w).toBeGreaterThan(12)
+    expect(h).toBeGreaterThan(12)
+  })
+
+  test('arte do usuário sem viewBox passa intacta', () => {
+    expect(withHalo('<svg id="meu"/>', '#5b8def', true)).toBe('<svg id="meu"/>')
+  })
+
+  test('a coluna da bancada centra miniaturas de qualquer largura', () => {
+    expect(stationCol(0, 60, 6)).toBe(Math.round(STATIONS[0]! * 60 - 3))
+    expect(stationCol(0, 60)).toBe(Math.round(STATIONS[0]! * 60) - 1)
+  })
+
+  test('a placa de quem ficou sem bancada mostra a contagem', () => {
+    expect(moreBadge(3)).toContain('>+3</text>')
+    expect(moreBadge(3).startsWith('<svg ')).toBe(true)
+  })
+})
+
+describe('QG: nada em cima do que se lê ou clica', () => {
+  test('o topo do bicho mais alto fica abaixo do monitor de baixo, em painel largo ou estreito', () => {
+    for (const cols of [45, 60, 80, 120]) {
+      const faixa = (cols * 8 * 76) / 360 // altura da faixa em px, com célula de 8 px
+      const sobra = (1 - DISPLAY_LOW[3]) * faixa
+      expect(benchSize(48, cols) * 0.872).toBeLessThanOrEqual(sobra)
+    }
+  })
+
+  test('o bicho não passa do tamanho do Claudin escolhido nem some no painel estreito', () => {
+    expect(benchSize(48, 200)).toBe(41)
+    expect(benchSize(48, 20)).toBe(22)
+  })
+
+  test('o Claudin não para em cima do caranguejo da porta', () => {
+    const porta = SPOTS.find(s => s.id === 'skin')!.cx
+    for (const cx of [0.8, 0.84, 0.841, porta, 0.89]) expect(standAt(cx) - porta).toBeGreaterThanOrEqual(0.065)
+    for (const cx of [0.27, 0.44, 0.6, 0.776]) expect(standAt(cx)).toBe(cx)
   })
 })

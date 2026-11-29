@@ -2,10 +2,11 @@
 // que abrem as abas.
 
 import type { FleetRow, Walk } from '../../types'
-import { composeQg, pct, pomodoroOf, SPOTS, stationCol, STATIONS, withOutline } from '../cenario'
+import { BENCH_SPOTS, benchSize, composeQg, type Hotspot, moreBadge, pct, pomodoroOf, SPOTS, stationCol, STATIONS, withHalo, withOutline } from '../cenario'
 import { QG_ART } from '../cenario-arte'
 import { presetById } from '../contexto'
-import { pickMinis } from '../minis'
+import { shortType, clip } from '../frota'
+import { MINI_GLOW } from '../minis-arte'
 import { SIZES } from '../sessao/aparencia'
 import { readCtxPreset } from '../sessao/contexto'
 import { openSpot } from '../sessao/menu'
@@ -13,24 +14,25 @@ import { MAX_X, SCENE_SPAN, SCENE_X0 } from '../sessao/passeio'
 import { readLightsOff, readNeonOn, readPanelInfo } from '../sessao/qg'
 import type { Timer } from '../sessao/tempo'
 import { readTurn } from '../sessao/turno'
-import { MINI_ROLE } from './pecas'
 
 // Pontos do QG, da esquerda para a direita. Cada um ganha uma coluna que vai do meio do caminho até o vizinho da
 // esquerda ao meio do caminho até o da direita (as colunas não se cruzam). Dentro dela o ícone é ancorado por
 // porcentagem no ponto marcado, e não por célula inteira: assim ele não pula de lugar quando a janela muda de largura.
 // Pontos quase na mesma vertical (o relógio e a porta, o quadro da lua e o cofre) dividem uma coluna, com uma âncora
 // para cada: coluna estreita demais arredonda para 0% e o botão some.
-type IconCol = { id: string; spots: typeof SPOTS; cx: number; b: [number, number] }
-const ICON_COLS: IconCol[] = (() => {
-  const groups: (typeof SPOTS)[] = []
-  for (const sp of [...SPOTS].sort((a, b) => a.cx - b.cx)) {
+type IconCol = { id: string; spots: Hotspot[]; cx: number; b: [number, number] }
+// Recalculadas a cada desenho porque as bancadas só viram ponto com um agente sentado. A coluna leva o nome do
+// primeiro ponto fixo que tem, para uma bancada que entra nela não mudar a chave.
+const iconCols = (spots: Hotspot[]): IconCol[] => {
+  const groups: Hotspot[][] = []
+  for (const sp of [...spots].sort((a, b) => a.cx - b.cx)) {
     const last = groups[groups.length - 1]
     if (last && sp.cx - last[last.length - 1]!.cx < 0.02) last.push(sp)
     else groups.push([sp])
   }
   const cx = groups.map(g => g.reduce((t, s) => t + s.cx, 0) / g.length)
-  return groups.map((g, i) => ({ id: g[0]!.id, spots: g, cx: cx[i]!, b: [i === 0 ? 0 : (cx[i - 1]! + cx[i]!) / 2, i === groups.length - 1 ? 1 : (cx[i]! + cx[i + 1]!) / 2] }))
-})()
+  return groups.map((g, i) => ({ id: (g.find(s => !s.id.startsWith('bancada-')) ?? g[0]!).id, spots: g, cx: cx[i]!, b: [i === 0 ? 0 : (cx[i - 1]! + cx[i]!) / 2, i === groups.length - 1 ? 1 : (cx[i]! + cx[i + 1]!) / 2] }))
+}
 // Altura de uma linha do painel em fração da altura da faixa: a faixa tem 76/360 da largura, e uma linha mede ~2,2
 // células de largura. Serve para centrar o ícone na vertical no ponto marcado.
 const rowFrac = (cols: number) => (2.2 * 360) / (76 * Math.max(20, cols))
@@ -40,17 +42,21 @@ type Faixa = {
   size: (typeof SIZES)[number]
   w: Walk
   sceneSprite: any
-  picked: { shown: ReturnType<typeof pickMinis>['shown'] }
+  calm: boolean // meditar e cigarro: bancadas vazias
   miniSprites: Record<string, string>
-  miniPx: number
   activeTimers: Timer[]
   fleetRows: FleetRow[]
   isWorking: boolean
 }
 
-export async function faixaQg($: any, ui: any, { cols, size, w, sceneSprite, picked, miniSprites, miniPx, activeTimers, fleetRows, isWorking }: Faixa) {
+export async function faixaQg($: any, ui: any, { cols, size, w, sceneSprite, calm, miniSprites, activeTimers, fleetRows, isWorking }: Faixa) {
   const { Box, Button, Svg } = ui
-  const stationMinis = picked.shown.flatMap(x => Array.from({ length: Math.min(x.count, STATIONS.length) }, (_, n) => ({ kind: x.kind, n, role: MINI_ROLE[x.kind] ?? '' }))).slice(0, STATIONS.length)
+  // Um agente por bancada (a vaga e a criatura vêm da linha da frota); quem não coube vira +N.
+  const live = calm ? [] : fleetRows.filter(r => r.state === 'running' || r.state === 'waiting')
+  const crew = live.flatMap(r => (r.seat && miniSprites[r.seat.kind] ? [{ row: r, seat: r.seat }] : []))
+  const waitingOutside = live.length - crew.length
+  const benchPx = benchSize(size.h, cols) // maiores que ao lado do mascote, para saltar do cenário
+  const benchCells = Math.ceil(benchPx / 8)
   // Posição do Claudin na faixa (o passeio leva ele até o canto do que está fazendo). O sprite mede ~size.w/8
   // células; a conta centra ele no ponto e não deixa sair pelas bordas.
   const spriteCells = Math.ceil(size.w / 8)
@@ -75,16 +81,26 @@ export async function faixaQg($: any, ui: any, { cols, size, w, sceneSprite, pic
       <Box key="qg-claudin" position="absolute" bottom={0} left={sceneX}>
         {sceneSprite}
       </Box>
-      {stationMinis.map((mm, i) => (
-        <Box key={`qg-mini-${mm.kind}${mm.n ? `-${mm.n}` : ''}`} position="absolute" bottom={0} left={stationCol(i, cols)}>
-          <Svg source={withOutline(miniSprites[mm.kind] ?? '')} alt={`Agente: ${mm.role}`} width={miniPx} height={miniPx} />
+      {crew.map(({ row, seat }) => (
+        <Box key={`qg-mini-${seat.kind}`} position="absolute" bottom={0} left={stationCol(seat.bench, cols, benchCells)}>
+          <Svg
+            source={withHalo(withOutline(miniSprites[seat.kind]!), MINI_GLOW[seat.kind], row.state === 'running')}
+            alt={`Agente ${shortType(row.type) || 'subagente'}${row.description ? `: ${clip(row.description, 40)}` : ''}${row.state === 'waiting' ? ' (esperando)' : ''}`}
+            width={benchPx}
+            height={benchPx}
+          />
         </Box>
       ))}
+      {waitingOutside > 0 ? (
+        <Box key="qg-mini-more" position="absolute" bottom={0} left={stationCol(STATIONS.length - 1, cols, benchCells) + benchCells}>
+          <Svg source={moreBadge(waitingOutside)} alt={`mais ${waitingOutside} agente${waitingOutside > 1 ? 's' : ''} sem bancada`} width={25} height={15} />
+        </Box>
+      ) : null}
       {/* Pontos do QG: o botão é o próprio ícone, numa camada só desenhada por último. Cada coluna tem âncoras de
           altura e largura zero no ponto marcado; o ícone fica numa caixa absoluta de 3 células presa à âncora
           (uma célula para a esquerda, para centrar o emoji), então não encolhe nem pula com a janela. */}
       <Box key="qg-zones" position="absolute" top={0} left={0} right={0} bottom={0} flexDirection="row">
-        {ICON_COLS.map(col => {
+        {iconCols([...SPOTS, ...crew.map(c => BENCH_SPOTS[c.seat.bench]!)]).map(col => {
           const sp = col
           const [b0, b1] = col.b
           const half = rowFrac(cols) / 2
