@@ -52,7 +52,7 @@ O Claudin é pixel art de 16x12 desenhada em código, retângulo por retângulo,
 
 **O Malungo é a homenagem a Chico Science.** Malungo é companheiro de travessia, e o chapéu de palha entre as antenas lembra o dele no palco. É uma referência, não um retrato: o Claudin nunca imita rosto nem franquia, e todas as skins são arte original.
 
-**A frota são os bichos do mangue.** Cada tipo de subagente vira uma criatura: o siri explora, a garça planeja, o guaiamum executa, o aratu revisa e o caranguejinho cuida do resto. Elas piscam, balançam meio pixel e, com o QG ligado, trabalham nas bancadas.
+**A frota são os bichos do mangue.** Cada tipo de subagente vira uma criatura: o siri explora, a garça planeja, o guaiamum executa, o aratu revisa e o caranguejinho cuida do resto. Elas piscam, balançam meio pixel e, com o QG ligado, trabalham nas bancadas: um agente em cada uma, sem boneco repetido.
 
 **O QG é a base dos caranguejos com cérebro**, uma cabana de palafita entre as raízes do mangue. A arte nasceu no Google Flow, passou por três rodadas de curadoria (25 imagens, uma escolhida) e foi convertida por `scripts/qg-para-svg.py` numa faixa de 360x76 com 24 cores, porque o desktop aceita até 131072 caracteres por imagem. Por cima dela o código desenha a luz pela hora do computador, as lanternas à noite, os ponteiros do relógio, o pomodoro, o Claudin e a frota. O botão que abre o QG é a antena parabólica 📡 do manifesto.
 
@@ -215,6 +215,7 @@ Todo caranguejo cresce largando o casco, e o Claudin cresceu do mesmo jeito: por
 | Cola e contexto | 2026-11-19 | A Cola da Oficina, a skin Lama e o aviso da janela de contexto (0.4 a 0.6) |
 | QG no Mangue | 2026-11-19 | O cenário em pixel art, com zonas clicáveis, luz pela hora e a frota nas bancadas (0.7) |
 | Monitores e memória | 2026-11-28 | Monitores com cor, cache e raio-x, a memória do Claude no Cofre, perfis e o atalho TRIZ (0.9) |
+| Frota nas bancadas | 2026-11-29 | Uma bancada por agente, o caranguejo da porta troca a skin, o botão investigar fica no turno e o resumo diz quanto durou (0.10) |
 
 Antes de existir git, cada mudança grande deixou uma cópia de segurança: 14 cascos ao todo. Daqui em diante o histórico mora nos commits.
 
@@ -230,7 +231,7 @@ Antes de existir git, cada mudança grande deixou uma cópia de segurança: 14 c
 
 ## Status
 
-Em uso real desde 2026-10-19; versão atual 0.7.2. O histórico de decisões, riscos e testes está em [`projeto/08-log.md`](projeto/08-log.md).
+Em uso real desde 2026-10-19; versão atual 0.10.0. O histórico de decisões, riscos e testes está em [`projeto/08-log.md`](projeto/08-log.md).
 
 ## Créditos
 

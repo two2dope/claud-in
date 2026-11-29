@@ -19,7 +19,7 @@ import { saveTimers, startTimer } from '../sessao/tempo'
 import { baseName, short } from '../texto'
 
 const REPO_URL = 'https://github.com/two2dope/claud-in'
-const VERSION = '0.9.0' // igual ao plugin.json
+const VERSION = '0.10.0' // igual ao plugin.json
 const SHORTCUTS: { label: string; text: string }[] = [
   { label: 'resumir', text: 'Resuma em poucas linhas o que você fez até agora.' },
   { label: 'explicar erro', text: 'Explique o último erro que apareceu e proponha o próximo passo.' },
