@@ -74,7 +74,7 @@ As imagens abaixo são animadas e foram desenhadas a partir do próprio código 
 - Falha de ferramenta ou de subagente, com um botão que já preenche o prompt para investigar. O botão fica no balão até o fim do turno, mesmo com outras ferramentas rodando.
 - Tarefa que passa de 30 segundos.
 - Comando de risco, como `rm -rf`, `git push --force`, `git reset --hard` e `drop table`. A lista é curta e não substitui as permissões do app.
-- Resumo no fim do turno, com a próxima ação sugerida.
+- Resumo no fim do turno, com a próxima ação sugerida e, em turnos de 10 segundos ou mais, quanto durou.
 
 Uma ação sugerida só preenche o prompt. Quem decide enviar é você, então o Claudin não gasta nenhum token por conta própria.
 

@@ -1801,6 +1801,30 @@ test('a falha de um subagente também fica no botão enquanto o turno segue', as
   await ui.unmount()
 })
 
+// ── o resumo do turno diz quanto durou ──────────────────────────────────────────
+for (const [ms, frase] of [[130_000, 'Pronto em 2m10s. Nada a reportar.'], [45_000, 'Pronto em 45s. Nada a reportar.'], [9_000, 'Pronto. Nada a reportar.']] as const) {
+  test(`um turno de ${ms / 1000} s resume com "${frase}"`, async ($: any, on: any) => {
+    mock.clock(on, { now: 950_000 })
+    ids(on)
+    await $.turn.complete({ answer: '', reason: 'answer', durationMs: ms, isAborted: false, turnId: 'main' })
+    const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
+    expect((await ui.find({ type: 'Text', text: /Pronto/ }))?.text).toBe(frase)
+    await ui.unmount()
+  })
+}
+
+test('com o que contar, a duração vem antes dos dois pontos', async ($: any, on: any) => {
+  mock.clock(on, { now: 960_000 })
+  ids(on)
+  on('prompt.submit', () => ({ text: 'oi' }))
+  await $.prompt.submit({ text: 'oi' })
+  await $.agent.spawn(SPAWN('1'))
+  await $.turn.complete({ answer: '', reason: 'answer', durationMs: 61_000, isAborted: false, turnId: 'main' })
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...BAND })
+  expect(await ui.find({ type: 'Text', text: /Pronto em 1m01s: 1 agente\./ })).toBeDefined()
+  await ui.unmount()
+})
+
 // ── QG: o Claudin anda DENTRO da faixa; o balão fica logo abaixo, com a seta para cima ───────
 test('com a faixa ligada o mascote fica dentro dela, e sem a faixa continua na linha de sempre', async ($: any, on: any) => {
   mock.clock(on, { now: NOV19 })

@@ -4,7 +4,7 @@ import { atom, read, update } from 'claude-code'
 
 import type { Action, Mood, Say, TurnStats } from '../../types'
 import { contextLevel, contextWarn, presetById } from '../contexto'
-import { liveCount } from '../frota'
+import { liveCount, span } from '../frota'
 import { base, short } from '../texto'
 import { loadContext, readCtxLevel, readCtxPreset, updateCtxLevel } from './contexto'
 import { pinAction, readSay, speak, updateSay } from './fala'
@@ -17,6 +17,7 @@ const turn = atom({ plugin: 'claudin', key: 'turn' } as const, { files: [], cmds
 // Comandos que merecem um aviso antes de rodar. Lista curta; não substitui as permissões do app.
 const RISKY = /\brm\s+(-[a-z]*r|-[a-z]*f)|git\s+push\b.*(--force|\s-f\b)|git\s+reset\s+--hard|git\s+clean\s+-[a-z]*f|drop\s+(table|database)|remove-item\b.*-recurse|\bdel\s+\/[sq]|\bformat\s+[a-z]:|mkfs|:\(\)\s*\{/i
 const SLOW_MS = 30000
+const SHOW_TOOK_MS = 10_000
 
 // Volta a ficar parado depois de um tempo sem novidade. Com agente vivo, espera mais um intervalo:
 // o Claudin só descansa quando a frota esvazia.
@@ -42,7 +43,9 @@ export async function sayTurnEnd($: any, e: any) {
     st.errors ? `${st.errors} falha${st.errors > 1 ? 's' : ''}` : '',
     st.agents ? `${st.agents} agente${st.agents > 1 ? 's' : ''}` : '',
   ].filter(Boolean)
-  const summary = parts.length ? `Pronto: ${parts.join(', ')}.` : 'Pronto. Nada a reportar.'
+  // Turno curto não precisa de cronômetro.
+  const done = e.durationMs >= SHOW_TOOK_MS ? `Pronto em ${span(e.durationMs)}` : 'Pronto'
+  const summary = parts.length ? `${done}: ${parts.join(', ')}.` : `${done}. Nada a reportar.`
   // Janela de contexto: avisa uma vez ao subir de nível; descer (depois de /compact ou /clear) rearma.
   const pct = await loadContext($)
   const levels = presetById(await readCtxPreset($)).levels
