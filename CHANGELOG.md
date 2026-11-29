@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.0 — 2026-11-29
+
+- **Uma bancada por agente.** No QG, cada agente vivo ganha uma das quatro bancadas; antes só os dois tipos com mais agentes apareciam e o resto sumia. Quem não couber vira uma plaquinha `+N` e entra na primeira bancada que vagar.
+- **Frota sem boneco repetido.** O agente fica com a criatura do seu tipo ou, se ela estiver ocupada, com uma livre; com tipos repetidos, a criatura deixa de dizer o tipo, que segue no texto alternativo.
+- **Destaque.** Miniaturas maiores, com um brilho na cor da criatura (ciano no caranguejinho) que pulsa enquanto trabalha e fica fraco enquanto espera. Elas pisam no chão e ficam abaixo dos monitores.
+- **Caranguejo da porta troca a skin** e o balão diz o nome. A Frota agora abre clicando num agente na bancada; só o mesmo agente clicado de novo fecha. O Claudin para ao lado da porta, sem cobrir o caranguejo.
+- **Botão `investigar` até o fim do turno.** Depois de uma falha, de ferramenta ou de subagente, o botão fica no balão mesmo com outras ferramentas rodando.
+- **Duração no resumo.** Em turnos de 10 segundos ou mais: "Pronto em 2m10s".
+- **Brainiact no Sobre.** Link para o projeto irmão no Antigravity.
+
 ## 0.9.0 — 2026-11-28
 
 - **Monitores com cor.** No QG, o contexto e os limites de 5 horas e de 7 dias seguem a faixa escolhida em Ajustes, no botão `contexto:`, em verde, amarelo, laranja e vermelho, com `!` no nível mais alto.
