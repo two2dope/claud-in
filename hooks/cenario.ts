@@ -181,12 +181,13 @@ const pad = (a: string, b: string, width: number) => {
   return a + ' '.repeat(gap) + b
 }
 
-// As linhas de cada monitor, só com o que existe.
+// As linhas de cada monitor, só com o que existe. Contexto e tokens são a exceção: com a sessão lida (há modelo) eles
+// ficam com "--" quando o app não os entrega (logo após o /compact), para as telas e a letra não mudarem de tamanho.
 export function panelLines(p: Panel): { top: string[]; mid: string[]; low: string[] } {
   const W = 16
   const model = modelShort(p.model)
-  const ctx = typeof p.ctx === 'number' ? `CTX ${p.ctx}%` : ''
-  const tok = typeof p.tokens === 'number' ? `TOK ${kTokens(p.tokens)}` : ''
+  const ctx = typeof p.ctx === 'number' ? `CTX ${p.ctx}%` : model ? 'CTX --' : ''
+  const tok = typeof p.tokens === 'number' ? `TOK ${kTokens(p.tokens)}` : model ? 'TOK --' : ''
   const usd = typeof p.usd === 'number' ? `$${p.usd.toFixed(2)}` : ''
   const l5 = typeof p.limit5h === 'number' ? `5H ${Math.round(p.limit5h)}%` : ''
   const l7 = typeof p.limit7d === 'number' ? `7D ${Math.round(p.limit7d)}%` : ''

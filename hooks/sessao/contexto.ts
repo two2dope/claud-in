@@ -26,6 +26,12 @@ export async function loadContext($: any): Promise<number | null> {
   return pct
 }
 
+// A janela foi compactada: a ocupação lida antes não vale mais, e o aviso se rearma para quando ela encher de novo.
+export async function forgetContext($: any) {
+  await update($, ctxPct, () => null)
+  await update($, ctxLevel, () => 0)
+}
+
 export async function loadCtxPreset($: any) {
   const saved = await $.store.get('ctxPreset')
   await update($, ctxPreset, () => presetById(saved).id)

@@ -222,6 +222,20 @@ describe('QG: zonas sem sobreposição e painel dos monitores', () => {
     expect(MONITORS.every(([x0, y0, x1, y1]) => x0 < x1 && y0 < y1 && x1 <= 1 && y1 <= 1)).toBe(true)
   })
 
+  test('sem leitura de contexto (logo após o /compact) as linhas ficam, com "--", e a letra não muda', () => {
+    const base = { model: 'claude-opus-5-5', usd: 54.31, limit5h: 46, limit7d: 68, agents: 0, tools: 0 }
+    const sem = panelSvg({ ...base, ctx: null })
+    expect(sem).toContain('CTX --')
+    expect(sem).toContain('TOK --')
+    const com = panelSvg({ ...base, ctx: 70, tokens: 140_000 })
+    const letra = (svg: string, texto: string) => new RegExp(`font-size="([\\d.]+)"[^>]*>(?:<tspan[^>]*>)?${texto}`).exec(svg)?.[1]
+    expect(letra(com, 'OPUS 5.5')).toBeDefined()
+    expect(letra(sem, 'OPUS 5.5')).toBe(letra(com, 'OPUS 5.5'))
+    expect(sem).not.toContain('height="0.5"') // sem número não há barra de contexto
+    // sem modelo não há sessão lida: nada de "--" solto
+    expect(panelSvg({})).not.toContain('--')
+  })
+
   test('as cores do painel seguem a faixa dos Ajustes: verde, amarelo, laranja e vermelho com "!"', () => {
     const [verde, amarelo, laranja, vermelho] = LEVEL_COLORS
     const cedo = [50, 70, 85]

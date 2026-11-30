@@ -51,6 +51,15 @@ export async function refreshPanel($: any, deep = false) {
   }
 }
 
+// Depois de compactar, os monitores largam o que dependia da janela antiga (contexto, tokens, cache e raio-x).
+export async function forgetPanelContext($: any) {
+  await update($, panelInfo, (prev: any) => {
+    if (!prev) return prev
+    const { ctx, tokens, cache, raiox, ...rest } = prev
+    return rest
+  })
+}
+
 async function readPanel($: any, deep = false): Promise<Panel> {
   const p: Panel = {}
   try {

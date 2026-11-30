@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.1 — 2026-11-30
+
+- **Monitores sem pular de tamanho.** Sem leitura da janela de contexto (logo após compactar, ou antes da primeira resposta), o QG mostra `CTX --` e `TOK --`; antes as linhas sumiam e a letra quase dobrava.
+- **Números velhos depois de compactar.** A aba Ações e os monitores largam o contexto, os tokens, o `CACHE HIT` e o letreiro da janela antiga, e o aviso de contexto se rearma. Os valores voltam com a próxima leitura. Compactação vetada, prévia ou de subagente não apaga nada.
+
 ## 0.10.0 — 2026-11-29
 
 - **Uma bancada por agente.** No QG, cada agente vivo ganha uma das quatro bancadas; antes só os dois tipos com mais agentes apareciam e o resto sumia. Quem não couber vira uma plaquinha `+N` e entra na primeira bancada que vagar.

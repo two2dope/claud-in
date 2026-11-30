@@ -2170,3 +2170,59 @@ test('no QG, o segundo clique no mesmo objeto fecha o menu', async ($: any, on: 
   expect(await ui.find({ key: 'chip-prazos' })).toBeDefined()
   await ui.unmount()
 })
+
+const MSGS = [{ role: 'user', text: 'resumo', toolUses: [] }]
+
+// Como o app faz: dentro da cadeia do session.compact a leitura ainda é a antiga; instalada a compactação, o uso vem
+// sem porcentagem nem tokens até a próxima resposta.
+const bootCompact = async ($: any, on: any) => {
+  const janela = { instalada: false, percent: 70 }
+  mock.clock(on, { now: NOV19 })
+  on('turn.complete', () => ({ text: '' }))
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('session.compact',(_: any, e: any) => (e.instructions === 'vetar' ? { skip: 'vetado' } : { messages: MSGS }))
+  on('session.usage', () => ({
+    value: {
+      startedAt: 0,
+      context: janela.instalada
+        ? { window: 1_000_000 }
+        : { window: 1_000_000, tokens: janela.percent * 10_000, percent: janela.percent, breakdown: { categories: [{ name: 'Messages', tokens: 638_000, kind: 'used' }] } },
+      rateLimits: [],
+    },
+  }))
+  await bootFs($, on, {}, { USERPROFILE: 'C:/u' }, { cenario: true })
+  await doneTurn($)
+  const ui = await $.ui.mount({ plugin: 'claudin', surface: 'desktop', ...PANE })
+  await ui.press({ key: 'tb' })
+  await ui.press({ key: 'cat-acoes' })
+  return { ui, janela }
+}
+
+test('depois do /compact a aba Ações e os monitores largam os números de antes', async ($: any, on: any) => {
+  const { ui, janela } = await bootCompact($, on)
+  expect(await ui.find({ type: 'Text', text: /contexto: 70% da janela/ })).toBeDefined()
+  expect(await qg(ui)).toContain('MSG 638k')
+  await $.session.compact({ trigger: 'manual', messages: MSGS })
+  janela.instalada = true
+  expect(await ui.find({ type: 'Text', text: /contexto: sem leitura ainda/ })).toBeDefined()
+  expect(await qg(ui)).toContain('CTX --')
+  expect(await qg(ui)).toContain('TOK --')
+  expect(await qg(ui)).not.toContain('MSG 638k')
+  // e o aviso se rearma: a janela nova, ao passar da primeira faixa, avisa de novo
+  janela.instalada = false
+  janela.percent = 55
+  await doneTurn($)
+  expect(await ui.find({ type: 'Text', text: /Contexto em 55%/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('compactação vetada, prévia ou de subagente não apaga a leitura da conversa', async ($: any, on: any) => {
+  const { ui } = await bootCompact($, on)
+  await $.session.compact({ trigger: 'manual', messages: MSGS, instructions: 'vetar' })
+  await $.session.compact({ trigger: 'precompute', messages: MSGS })
+  await $.session.compact({ trigger: 'auto', messages: MSGS, agentId: 'a1' })
+  expect(await ui.find({ type: 'Text', text: /contexto: 70% da janela/ })).toBeDefined()
+  expect(await qg(ui)).toContain('CTX 70%')
+  expect(await qg(ui)).toContain('MSG 638k')
+  await ui.unmount()
+})
