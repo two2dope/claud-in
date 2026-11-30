@@ -1,16 +1,15 @@
 import type { Register } from 'claude-code'
 
-import { contextLevel, presetById } from './contexto'
 import { greetToday, loadDeadlines, loadReminders } from './sessao/agenda'
 import { loadMinis, loadSize, loadSkin, loadSprites } from './sessao/aparencia'
 import { loadCofre, loadCofreDeadlines, loadCofreView } from './sessao/cofre'
 import { loadCola, loadCommands, loadFavs, loadShortcuts } from './sessao/comandos'
-import { loadContext, loadCtxPreset, loadProfile, readCtxPreset, updateCtxLevel } from './sessao/contexto'
+import { forgetContext, loadCtxPreset, loadProfile } from './sessao/contexto'
 import { speak } from './sessao/fala'
 import { onAgentEnd, onAgentTool, onSpawn, syncFleet } from './sessao/frota'
 import { placeClaudin, readIsSide, updateIsHidden, updateIsSide } from './sessao/lugar'
 import { stroll } from './sessao/passeio'
-import { loadCenario, refreshPanel } from './sessao/qg'
+import { forgetPanelContext, loadCenario, refreshPanel } from './sessao/qg'
 import { loadTimers } from './sessao/tempo'
 import { afterTool, beforeTool, countAgent, resetTurn, sayTurnEnd } from './sessao/turno'
 import { draw, hideRow } from './tela/tela'
@@ -71,12 +70,15 @@ export const register: Register = on => {
     } catch {
       // idem
     }
-    const result = await next(e)
+    const result: any = await next(e)
     try {
-      // Janela nova: atualiza a leitura e rearma o aviso para quando ela encher de novo.
-      const after = await loadContext($)
-      const lv = presetById(await readCtxPreset($)).levels
-      await updateCtxLevel($, () => contextLevel(after, lv))
+      // Aqui o app ainda não instalou a compactação: ler o uso agora traria os números de antes. Eles são esquecidos,
+      // e a leitura nova vem na próxima resposta. Vetada, prévia ou de subagente não muda a janela da conversa.
+      const input = e as { trigger?: string; agentId?: string }
+      if (!result?.skip && input.trigger !== 'precompute' && !input.agentId) {
+        await forgetContext($)
+        await forgetPanelContext($)
+      }
     } catch {
       // idem
     }
